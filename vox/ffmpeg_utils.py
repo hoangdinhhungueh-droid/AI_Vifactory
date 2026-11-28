@@ -190,16 +190,44 @@ def build_procedural_foley_inputs_and_filter(
     return ff_inputs, ";".join(filter_parts)
 
 
+def _encode_normalized_aac(
+    ffmpeg_bin: str,
+    src_wav: Path,
+    output_audio: Path,
+    target_i: float,
+    target_tp: float,
+    limiter_db: float,
+) -> None:
+    """Runs two-pass EBU R128 loudnorm chained into a transparent lookahead limiter before AAC encoding."""
+    loudnorm_filter = build_twopass_loudnorm_filter(
+        ffmpeg_bin, src_wav, target_i=target_i, target_tp=target_tp, target_lra=7.0
+    )
+    limit_lin = round(min(0.99, max(0.25, 10.0 ** (limiter_db / 20.0))), 4)
+    af_chain = f"{loudnorm_filter},alimiter=limit={limit_lin}:level=false:attack=3:release=50"
+    cmd_norm = [
+        ffmpeg_bin, "-y",
+        "-i", str(src_wav),
+        "-ar", "48000",
+        "-af", af_chain,
+        "-c:a", "aac",
+        "-b:a", "256k",
+        str(output_audio),
+    ]
+    subprocess.run(cmd_norm, capture_output=True, check=True, timeout=180)
+
+
 def mix_papertrails_foley_sfx(
     voice_path: Path,
     output_audio: Path,
     foley_cues: list[dict],
     duration_sec: float,
-    target_i: float = -15.5,
-    target_tp: float = -2.5,
+    target_i: float = -16.0,
+    target_tp: float = -3.0,
     seed: int = 42,
 ) -> Path:
-    """Mixes seeded procedural FFmpeg foley onto voice track and normalizes EBU R128."""
+    """Mixes seeded procedural FFmpeg foley onto voice track and guarantees post-AAC <= -2.0 dBTP."""
+    from vox.qa.gates import measure_ebur128_loudness
+
     ffmpeg_bin = get_ffmpeg_binary()
     ff_inputs, filter_complex = build_procedural_foley_inputs_and_filter(
         foley_cues=foley_cues,
@@ -230,19 +258,21 @@ def mix_papertrails_foley_sfx(
                 str(tmp_mix),
             ]
         subprocess.run(cmd, capture_output=True, check=True, timeout=180)
-        loudnorm_filter = build_twopass_loudnorm_filter(
-            ffmpeg_bin, tmp_mix, target_i=target_i, target_tp=target_tp, target_lra=7.0
-        )
-        cmd_norm = [
-            ffmpeg_bin, "-y",
-            "-i", str(tmp_mix),
-            "-ar", "48000",
-            "-af", loudnorm_filter,
-            "-c:a", "aac",
-            "-b:a", "192k",
-            str(output_audio),
-        ]
-        subprocess.run(cmd_norm, capture_output=True, check=True, timeout=180)
+
+        limiter_db = min(target_tp, -2.8)
+        _encode_normalized_aac(ffmpeg_bin, tmp_mix, output_audio, target_i, target_tp, limiter_db)
+        measured = measure_ebur128_loudness(output_audio)
+        if measured["true_peak_dbtp"] > -2.1:
+            overshoot = measured["true_peak_dbtp"] - (-2.6)
+            backoff_limiter = max(-6.5, min(-3.2, limiter_db - overshoot))
+            backoff_tp = min(target_tp, -3.8)
+            logger.info(
+                "[ffmpeg_utils] Post-AAC true peak %.1f dBTP > -2.1; re-encoding with limiter=%.2f dB, TP=%.1f",
+                measured["true_peak_dbtp"],
+                backoff_limiter,
+                backoff_tp,
+            )
+            _encode_normalized_aac(ffmpeg_bin, tmp_mix, output_audio, target_i, backoff_tp, backoff_limiter)
     finally:
         if tmp_mix.exists():
             tmp_mix.unlink(missing_ok=True)

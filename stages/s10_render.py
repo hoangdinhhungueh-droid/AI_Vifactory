@@ -483,15 +483,15 @@ def _validate_and_assemble_video(
         if foley_cues and voice_src.exists() and tl_dur > 0:
             mixed_audio = ctx.paths.root / "audio" / "papertrails_foley_mix.m4a"
             logger.info(
-                f"[s10_render] Mixing {len(foley_cues)} procedural Foley SFX cues + EBU R128 (-15.5 LUFS)..."
+                f"[s10_render] Mixing {len(foley_cues)} procedural Foley SFX cues + EBU R128 (-16.0 LUFS, TP <= -2.0 dBTP)..."
             )
             mix_papertrails_foley_sfx(
                 voice_path=voice_src,
                 output_audio=mixed_audio,
                 foley_cues=foley_cues,
                 duration_sec=tl_dur,
-                target_i=-15.5,
-                target_tp=-2.5,
+                target_i=-16.0,
+                target_tp=-3.0,
                 seed=tl_seed,
             )
             cmd_mux = [
@@ -509,7 +509,7 @@ def _validate_and_assemble_video(
             return
 
         loudnorm_filter = build_twopass_loudnorm_filter(
-            ffmpeg_bin, pt_master, target_i=-16.0, target_tp=-2.5, target_lra=7.0
+            ffmpeg_bin, pt_master, target_i=-16.0, target_tp=-3.2, target_lra=7.0
         )
         logger.info(
             f"[s10_render] Establishing Papertrails 3D master ({pt_master.stat().st_size} bytes) with EBU R128 loudnorm..."
@@ -520,9 +520,9 @@ def _validate_and_assemble_video(
             "-map", "0:v:0",
             "-map", "0:a:0",
             "-c:v", "copy",
-            "-af", loudnorm_filter,
+            "-af", f"{loudnorm_filter},alimiter=limit=0.69:level=false:attack=3:release=50",
             "-c:a", "aac",
-            "-b:a", "192k",
+            "-b:a", "256k",
             "-ar", "48000",
             "-movflags", "+faststart",
             str(final_mp4),

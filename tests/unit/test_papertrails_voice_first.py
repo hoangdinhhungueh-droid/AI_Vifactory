@@ -389,4 +389,46 @@ def test_hg3_visual_audit_rejects_crushed_black_and_blown_white_and_accepts_warm
     assert m["blown_white_pct"] <= 16.0
 
 
+def test_mix_papertrails_foley_sfx_enforces_post_aac_true_peak_ceiling(tmp_path):
+    import math
+    import struct
+    import wave
+    from vox.ffmpeg_utils import mix_papertrails_foley_sfx
+    from vox.qa.gates import measure_ebur128_loudness
+
+    wav_path = tmp_path / "voice_sample.wav"
+    sr = 48000
+    dur = 3.0
+    n_samples = int(sr * dur)
+    frames_bytes = bytearray()
+    for i in range(n_samples):
+        env = 0.9 if (i % 16000) < 12000 else 0.25
+        val = int(28000 * env * (0.7 * math.sin(2 * math.pi * 220 * i / sr) + 0.3 * math.sin(2 * math.pi * 880 * i / sr)))
+        frames_bytes.extend(struct.pack("<h", max(-32767, min(32767, val))))
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(bytes(frames_bytes))
+
+    out_m4a = tmp_path / "foley_mix.m4a"
+    cues = [
+        {"scene_id": "shot-001", "cue_idx": 0, "prop": "hanko-stamp", "sfx_kind": "stamp_thud", "time_sec": 0.4},
+        {"scene_id": "shot-002", "cue_idx": 1, "prop": "brass-caliper", "sfx_kind": "caliper_click", "time_sec": 1.6},
+    ]
+    res_path = mix_papertrails_foley_sfx(
+        voice_path=wav_path,
+        output_audio=out_m4a,
+        foley_cues=cues,
+        duration_sec=dur,
+        target_i=-16.0,
+        target_tp=-3.0,
+        seed=42,
+    )
+    assert res_path.exists() and res_path.stat().st_size > 1000
+    loud = measure_ebur128_loudness(res_path)
+    assert -17.0 <= loud["integrated_lufs"] <= -15.0, loud
+    assert loud["true_peak_dbtp"] <= -2.0, loud
+
+
 
