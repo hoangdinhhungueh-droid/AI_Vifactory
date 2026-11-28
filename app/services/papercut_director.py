@@ -160,7 +160,51 @@ def segment_transcript_into_beats(
             cur_group = []
             beat_start = end_t
 
-    return beats
+    # Enforce <= max_beat_s by splitting any oversized multi-word beat at measured word boundaries
+    normalized_beats: List[Dict[str, Any]] = []
+    cap_beat_s = min(max_beat_s, 5.2)
+    for b in beats:
+        b_words = b.get("words") or []
+        if b["duration_sec"] > max_beat_s and len(b_words) >= 4:
+            chunks: List[List[Dict[str, Any]]] = [b_words]
+            while any((ch[-1]["end"] - ch[0]["start"]) > cap_beat_s and len(ch) >= 4 for ch in chunks):
+                next_chunks: List[List[Dict[str, Any]]] = []
+                for ch in chunks:
+                    if (ch[-1]["end"] - ch[0]["start"]) > cap_beat_s and len(ch) >= 4:
+                        mid_i = len(ch) // 2
+                        next_chunks.append(ch[:mid_i])
+                        next_chunks.append(ch[mid_i:])
+                    else:
+                        next_chunks.append(ch)
+                if len(next_chunks) == len(chunks):
+                    break
+                chunks = next_chunks
+
+            cur_s = float(b["start"])
+            for c_idx, ch in enumerate(chunks):
+                c_end = float(b["end"]) if c_idx == len(chunks) - 1 else round(float(ch[-1]["end"]), 3)
+                normalized_beats.append({
+                    "idx": len(normalized_beats),
+                    "scene_id": f"SCENE_{len(normalized_beats) + 1:02d}",
+                    "start": round(cur_s, 3),
+                    "end": round(c_end, 3),
+                    "duration_sec": round(c_end - cur_s, 3),
+                    "narration": " ".join(x["word"] for x in ch).strip(),
+                    "words": list(ch),
+                })
+                cur_s = round(c_end, 3)
+        else:
+            normalized_beats.append({
+                "idx": len(normalized_beats),
+                "scene_id": f"SCENE_{len(normalized_beats) + 1:02d}",
+                "start": b["start"],
+                "end": b["end"],
+                "duration_sec": b["duration_sec"],
+                "narration": b["narration"],
+                "words": b_words,
+            })
+
+    return normalized_beats
 
 
 def _clean_prompt_text(text: str) -> str:

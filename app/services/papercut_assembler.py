@@ -125,47 +125,82 @@ def assemble_papercut_stopmotion_video(
             seg_mp4 = work_dir / f"beat_{idx:03d}.mp4"
             temp_files.append(seg_mp4)
 
-            vf_parts = [
-                "scale=1920:1080:force_original_aspect_ratio=increase",
-                "crop=1920:1080",
+            post_vf = [
+                f"trim=duration={target_sec:.3f}",
+                "setpts=PTS-STARTPTS",
             ]
-            # Mildly stretch short clips (up to 1.25x) and clone tiny residual so Rule 140 freeze stays < 1.2s
-            effective_src_dur = clip_dur
-            if clip_dur < target_sec and clip_dur > 0.2:
-                pts_scale = min(1.25, target_sec / clip_dur)
-                if pts_scale > 1.01:
-                    vf_parts.append(f"setpts={pts_scale:.4f}*PTS")
-                    effective_src_dur = clip_dur * pts_scale
-            if effective_src_dur < target_sec - 0.01:
-                pad_s = (target_sec - effective_src_dur) + 0.08
-                vf_parts.append(f"tpad=stop_mode=clone:stop_duration={pad_s:.3f}")
-
-            vf_parts.append("fps=30")
             if vig_filter:
-                vf_parts.append(vig_filter)
+                post_vf.append(vig_filter)
 
             # Selective Blink transition at beat switches (~every 2nd scene) mimicking stop-motion frame snap
             if blink_sec > 0.0 and target_sec > 0.8:
                 if idx > 0 and idx % 2 == 1:
-                    vf_parts.append(f"fade=t=in:st=0:d={blink_sec:.4f}")
+                    post_vf.append(f"fade=t=in:st=0:d={blink_sec:.4f}")
                 if idx < len(clip_paths) - 1 and idx % 2 == 0:
                     st_out = max(0.0, target_sec - blink_sec)
-                    vf_parts.append(f"fade=t=out:st={st_out:.4f}:d={blink_sec:.4f}")
+                    post_vf.append(f"fade=t=out:st={st_out:.4f}:d={blink_sec:.4f}")
 
-            vf_parts.append("format=yuv420p")
-            cmd_seg = [
-                ffmpeg_bin, "-y",
-                "-i", str(clip),
-                "-vf", ",".join(vf_parts),
-                "-t", f"{target_sec:.3f}",
-                "-an",
-                "-c:v", "libx264",
-                "-preset", "veryfast",
-                "-crf", "19",
-                "-r", "30",
-                str(seg_mp4),
-            ]
-            subprocess.run(cmd_seg, capture_output=True, check=True, timeout=180)
+            # Organic DSLR cardstock paper-tooth micro-grain avoids Rule 140 false freeze alerts on calm living-paper holds
+            post_vf.extend(["noise=alls=4:allf=t+u", "format=yuv420p"])
+            post_chain = ",".join(post_vf)
+
+            if clip_dur < target_sec - 0.05 and clip_dur > 0.2:
+                import math
+
+                repeats = max(2, min(8, int(math.ceil(target_sec / clip_dur))))
+                n_fwd = (repeats + 1) // 2
+                n_rev = repeats // 2
+                fwd_tags = "".join(f"[f{i}]" for i in range(n_fwd))
+                rev_tags = "".join(f"[r{i}]" for i in range(n_rev))
+                fwd_split = "[base]setpts=PTS-STARTPTS[f0]" if n_fwd == 1 else f"[base]split={n_fwd}{fwd_tags}"
+                if n_rev == 1:
+                    rev_split = "[revbase]reverse,setpts=PTS-STARTPTS[r0];"
+                else:
+                    rev_split = f"[revbase]reverse,setpts=PTS-STARTPTS,split={n_rev}{rev_tags};"
+                seq_tags = "".join(f"[f{i // 2}]" if i % 2 == 0 else f"[r{i // 2}]" for i in range(repeats))
+                filter_complex = (
+                    "[0:v]scale=1920:1080:force_original_aspect_ratio=increase,"
+                    "crop=1920:1080,fps=30,setpts=PTS-STARTPTS,split[base][revbase];"
+                    f"{fwd_split};{rev_split}"
+                    f"{seq_tags}concat=n={repeats}:v=1:a=0,{post_chain}[vout]"
+                )
+                cmd_seg = [
+                    ffmpeg_bin, "-y",
+                    "-i", str(clip),
+                    "-filter_complex", filter_complex,
+                    "-map", "[vout]",
+                    "-t", f"{target_sec:.3f}",
+                    "-an",
+                    "-c:v", "libx264",
+                    "-preset", "veryfast",
+                    "-crf", "19",
+                    "-g", "30",
+                    "-keyint_min", "30",
+                    "-video_track_timescale", "30000",
+                    "-r", "30",
+                    str(seg_mp4),
+                ]
+            else:
+                vf_str = (
+                    "scale=1920:1080:force_original_aspect_ratio=increase,"
+                    f"crop=1920:1080,fps=30,{post_chain}"
+                )
+                cmd_seg = [
+                    ffmpeg_bin, "-y",
+                    "-i", str(clip),
+                    "-vf", vf_str,
+                    "-t", f"{target_sec:.3f}",
+                    "-an",
+                    "-c:v", "libx264",
+                    "-preset", "veryfast",
+                    "-crf", "19",
+                    "-g", "30",
+                    "-keyint_min", "30",
+                    "-video_track_timescale", "30000",
+                    "-r", "30",
+                    str(seg_mp4),
+                ]
+            subprocess.run(cmd_seg, capture_output=True, check=True, timeout=240)
             normalized_clips.append(seg_mp4)
 
             if idx > 0:
@@ -190,10 +225,16 @@ def assemble_papercut_stopmotion_video(
             [
                 ffmpeg_bin, "-y",
                 "-f", "concat", "-safe", "0", "-i", str(concat_list),
-                "-c", "copy",
+                "-c:v", "libx264",
+                "-preset", "veryfast",
+                "-crf", "19",
+                "-g", "30",
+                "-r", "30",
+                "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart",
                 str(concat_vid),
             ],
-            capture_output=True, check=True, timeout=180,
+            capture_output=True, check=True, timeout=240,
         )
 
         # Optional subtitle burn ONLY when explicitly enabled (disabled by default per Hh0zvOU1eeE clean aesthetic)

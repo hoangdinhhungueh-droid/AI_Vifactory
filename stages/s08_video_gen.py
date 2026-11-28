@@ -412,11 +412,12 @@ def _run_papercut_flow_video_stage(ctx: RunContext, start_ts: float) -> StageArt
         sz = clip_path.stat().st_size
         sha = compute_file_sha256(clip_path)
         logger.info(f"[s08_video_gen] Verified papercut Flow clip '{clip_path.name}': dur={clip_dur:.2f}s motion={motion_delta:.2f}")
+        active_slots = ["acc_04", "acc_02", "acc_07", "acc_03", "acc_01"]
         asset = VideoAsset(
             shot_id=sc_id,
             scene_id=sc_id,
             file_path=str(clip_path),
-            account_slot=int(idx % 5) + 1,
+            account_slot=active_slots[idx % len(active_slots)],
             duration_sec=clip_dur,
             size_bytes=sz,
             sha256=sha,

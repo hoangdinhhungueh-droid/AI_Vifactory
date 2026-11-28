@@ -287,3 +287,78 @@ def test_papercut_hg3_thresholds_accept_dramatic_navy_and_reject_dark_cave(tmp_p
     Image.new("RGB", (1280, 720), (252, 252, 252)).save(str(white_png))
     white_res = analyze_still_frame(white_png, thresholds=PAPERCUT_HG3_THRESHOLDS)
     assert white_res["passed"] is False
+
+
+def test_papercut_assembler_pingpong_avoids_freeze_on_short_clips(tmp_path: Path) -> None:
+    """Extends a 1.5s clip to a 4.5s beat with ping-pong + stop-motion grain and passes Rule 140 motion."""
+    from app.services.forensic_visual_inspector import ForensicVisualInspector
+    from app.services.papercut_assembler import assemble_papercut_stopmotion_video
+    from vox.ffmpeg_utils import get_ffmpeg_binary
+
+    ffmpeg_bin = get_ffmpeg_binary()
+    short_clip = tmp_path / "short_1500ms.mp4"
+    subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=1280x720:r=24:d=1.5",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            str(short_clip),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+
+    voice_wav = tmp_path / "voice_4500ms.wav"
+    subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=4.5",
+            "-c:a",
+            "pcm_s16le",
+            str(voice_wav),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+
+    final_mp4 = tmp_path / "final_pingpong.mp4"
+    chapters_txt = tmp_path / "chapters.txt"
+    assemble_papercut_stopmotion_video(
+        clip_paths=[short_clip],
+        scene_durations=[4.5],
+        voice_path=voice_wav,
+        final_output=final_mp4,
+        chapters_output=chapters_txt,
+        scenes_meta=[{"scene_id": "SCENE_01", "start": 0.0, "end": 4.5, "headline": "Pingpong Test"}],
+        vignette_strength=0.60,
+        blink_frames=2,
+        burn_subtitles=False,
+        seed=7,
+    )
+
+    # Verify Rule 140 kinematic vitality (zero >1.2s freeze) AND fast seeking near tail (4.2s)
+    motion_report = ForensicVisualInspector.audit_video_motion_energy(final_mp4)
+    assert motion_report.verdict != "FAIL_FROZEN_SLIDESHOW", motion_report.diagnosis
+    tail_frame = tmp_path / "tail_4_2s.jpg"
+    subprocess.run(
+        [ffmpeg_bin, "-y", "-ss", "4.2", "-i", str(final_mp4), "-vframes", "1", str(tail_frame)],
+        capture_output=True,
+        check=True,
+        timeout=15,
+    )
+    assert tail_frame.exists() and tail_frame.stat().st_size > 1000
