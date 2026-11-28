@@ -227,10 +227,17 @@ def configure_flow_agent_settings(page, model_target: str = "omni") -> bool:
     """
     try:
         # 1. Tìm nút tune/cài đặt trong khung câu lệnh (tránh nút hidden)
-        tune_btn = page.locator("button.agent-action-button:has-text('tune'), button[aria-label*='Cài đặt']:has-text('tune'), button[aria-label*='Settings']:has-text('tune'), button:has-text('tune'):not([hidden])").last
+        tune_btn = page.locator(
+            "button.agent-action-button:has-text('tune'), "
+            "button[aria-label*='Cài đặt' i], "
+            "button[aria-label*='Settings' i], "
+            "button:has(mat-icon:has-text('tune')), "
+            "button:has(mat-icon:has-text('settings')), "
+            "button:has-text('tune'):not([hidden])"
+        ).last
         if not tune_btn.is_visible():
-            pbox = page.locator("div.ProseMirror, [contenteditable='true']").first
-            if pbox.count() > 0:
+            pbox = next((loc for loc in page.locator("div.ProseMirror, [contenteditable='true']").all() if loc.is_visible()), None)
+            if pbox is not None:
                 pbox.click(force=True)
                 time.sleep(1)
 
@@ -267,17 +274,27 @@ def configure_flow_agent_settings(page, model_target: str = "omni") -> bool:
                         print(f"      ✅ Đã chọn mô hình video: {target_name}.")
                         time.sleep(0.5)
 
-            # 5. Bấm Lưu
+            # 5. Bấm Lưu hoặc đóng bảng cài đặt tác nhân bằng arrow_back
             save_btn = page.locator("button:has-text('Lưu'), button:has-text('Save')").first
             if save_btn.count() > 0 and save_btn.is_visible() and save_btn.is_enabled():
                 save_btn.click(force=True)
                 print("      💾 Đã lưu cấu hình tác nhân thành công!")
                 time.sleep(1.5)
             else:
-                close_btn = page.locator("button:has-text('arrow_back'), button[aria-label*='Back' i], button[aria-label*='Đóng' i], button:has-text('close')").first
-                if close_btn.count() > 0 and close_btn.is_visible():
-                    close_btn.click(force=True)
-                time.sleep(1)
+                for _ in range(2):
+                    close_btn = page.locator(
+                        "button:has(mat-icon:has-text('arrow_back')), "
+                        "button:has-text('arrow_back'), "
+                        "button[aria-label*='Back' i], "
+                        "button[aria-label*='Quay lại' i], "
+                        "button[aria-label*='Đóng' i], "
+                        "button:has-text('close')"
+                    ).first
+                    if close_btn.count() > 0 and close_btn.is_visible():
+                        close_btn.click(force=True)
+                        time.sleep(0.8)
+                    else:
+                        break
 
         if page.locator(".cdk-overlay-backdrop").count() > 0:
             page.keyboard.press("Escape")
@@ -342,8 +359,11 @@ def generate_and_download_clip(page, clip: dict, out_file: Path, episode_dir: Pa
             back_btn.click()
             time.sleep(1)
 
-        # 1. Tìm ô nhập prompt và dọn dẹp sạch sẽ TRƯỚC KHI nạp ảnh seed (Rule 118, 121)
-        prompt_box = page.locator("div.ProseMirror, [contenteditable='true']").first
+        # 1. Tìm ô nhập prompt hiển thị và dọn dẹp sạch sẽ TRƯỚC KHI nạp ảnh seed (Rule 118, 121)
+        prompt_box = next(
+            (loc for loc in page.locator("div.ProseMirror, [contenteditable='true']").all() if loc.is_visible()),
+            page.locator("div.ProseMirror, [contenteditable='true']").first,
+        )
         if prompt_box.count() == 0:
             print("      ❌ Không tìm thấy ô nhập prompt!")
             return False
