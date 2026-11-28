@@ -38,12 +38,27 @@ logger = logging.getLogger("flow_image_dispatcher")
 
 
 def _detect_captcha_or_block(page: Any) -> str:
-    """Detects CAPTCHA or bot gates without ever bypassing them (Anti-CAPTCHA Iron Law)."""
+    """Detects visible interactive CAPTCHA or bot gates without ever bypassing them (Anti-CAPTCHA Iron Law)."""
     try:
         hit = page.evaluate("""() => {
             const text = (document.body ? document.body.innerText : '').toLowerCase();
-            if (text.includes('verify you are human') || text.includes("i'm not a robot")) return 'human_verification';
-            if (document.querySelector('iframe[src*="recaptcha"], iframe[src*="turnstile"], .g-recaptcha')) return 'captcha_iframe';
+            if (
+                text.includes('verify you are human')
+                || text.includes("i'm not a robot")
+                || text.includes('xác minh bạn không phải')
+            ) {
+                return 'human_verification';
+            }
+            const frames = Array.from(document.querySelectorAll(
+                'iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"], iframe[src*="turnstile"]'
+            ));
+            for (const f of frames) {
+                const r = f.getBoundingClientRect();
+                const st = window.getComputedStyle(f);
+                if (st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity || '1') > 0 && r.width >= 180 && r.height >= 180) {
+                    return 'captcha_iframe';
+                }
+            }
             return '';
         }""")
         return str(hit or "")
@@ -69,67 +84,92 @@ def _configure_flow_image_settings(page: Any, debug_dir: Path, acc_key: str) -> 
                 time.sleep(0.8)
                 break
 
-        # 2. Open tune / model settings drawer if available
+        # 2. Open tune / settings drawer if available
         tune_btn = page.locator(
             "button.agent-action-button:has-text('tune'), "
-            "button[aria-label*='Settings']:has-text('tune'), "
-            "button[aria-label*='Cài đặt']:has-text('tune'), "
+            "button[aria-label*='Settings' i], "
+            "button[aria-label*='Cài đặt' i], "
+            "button:has(mat-icon:has-text('tune')), "
+            "button:has(mat-icon:has-text('settings')), "
             "button:has-text('tune')"
         ).last
         if tune_btn.count() > 0 and tune_btn.is_visible():
             tune_btn.click(force=True)
             time.sleep(1.5)
+            page.screenshot(path=str(debug_dir / f"settings_drawer_{acc_key}.png"))
 
             # Never ask confirmation
-            never_opt = page.locator("mat-radio-button, [role='radio'], span").filter(
+            never_opt = page.locator("button, mat-radio-button, [role='radio'], span").filter(
                 has_text=re.compile(r"(Không bao giờ|Never)", re.I)
             ).first
             if never_opt.count() > 0 and never_opt.is_visible():
                 never_opt.click(force=True)
-                time.sleep(0.4)
-
-            # Switch to Image tab inside settings drawer if present
-            img_tab = page.locator(".cdk-overlay-pane button:has-text('Image'), .cdk-overlay-pane button:has-text('Hình ảnh')").first
-            if img_tab.count() > 0 and img_tab.is_visible():
-                img_tab.click(force=True)
                 time.sleep(0.5)
 
-            # Select Nano Banana 2 model if selector appears
-            for model_btn_sel in [
-                "button:has-text('Nano Banana')",
-                "button:has-text('Imagen')",
-                ".cdk-overlay-pane [role='combobox']",
-            ]:
-                mb = page.locator(model_btn_sel).first
-                if mb.count() > 0 and mb.is_visible():
-                    txt = mb.text_content() or ""
-                    if "nano banana 2" not in txt.lower():
-                        mb.click(force=True)
-                        time.sleep(0.6)
-                        opt = page.locator("[role='menuitem'], [role='option'], button, span").filter(
-                            has_text=re.compile(r"Nano\s*Banana\s*2", re.I)
-                        ).first
-                        if opt.count() > 0 and opt.is_visible():
-                            opt.click(force=True)
-                            time.sleep(0.4)
+            # Open default image settings sub-drawer if present ("Chế độ mặc định cho hình ảnh" / "Default mode for image")
+            img_row = page.locator("button, div[role='button'], a").filter(
+                has_text=re.compile(r"(Chế độ mặc định cho hình ảnh|Default.*image)", re.I)
+            ).first
+            if img_row.count() > 0 and img_row.is_visible():
+                img_row.click(force=True)
+                time.sleep(1.0)
+                page.screenshot(path=str(debug_dir / f"settings_image_sub_{acc_key}.png"))
+
+                for model_btn_sel in [
+                    "button:has-text('Nano Banana')",
+                    "button:has-text('Imagen')",
+                    "[role='combobox']",
+                ]:
+                    mb = page.locator(model_btn_sel).first
+                    if mb.count() > 0 and mb.is_visible():
+                        txt = mb.text_content() or ""
+                        if "nano banana 2" not in txt.lower():
+                            mb.click(force=True)
+                            time.sleep(0.6)
+                            opt = page.locator("[role='menuitem'], [role='option'], button, span").filter(
+                                has_text=re.compile(r"Nano\s*Banana\s*2", re.I)
+                            ).first
+                            if opt.count() > 0 and opt.is_visible():
+                                opt.click(force=True)
+                                time.sleep(0.4)
+                        break
+
+                ar_16_9 = page.locator("button:has-text('16:9')").first
+                if ar_16_9.count() > 0 and ar_16_9.is_visible():
+                    ar_16_9.click(force=True)
+                    time.sleep(0.3)
+
+                cnt_x1 = page.locator("button:has-text('1 kết quả'), button:has-text('x1'), button:has-text('1 result')").first
+                if cnt_x1.count() > 0 and cnt_x1.is_visible():
+                    cnt_x1.click(force=True)
+                    time.sleep(0.3)
+
+                sub_back = page.locator(
+                    "button:has(mat-icon:has-text('arrow_back')), "
+                    "button:has-text('arrow_back'), "
+                    "button[aria-label*='Back' i], "
+                    "button[aria-label*='Quay lại' i]"
+                ).first
+                if sub_back.count() > 0 and sub_back.is_visible():
+                    sub_back.click(force=True)
+                    time.sleep(0.8)
+
+            # Close Cài đặt tác nhân drawer back to prompt workspace
+            for _ in range(2):
+                drawer_back = page.locator(
+                    "button:has(mat-icon:has-text('arrow_back')), "
+                    "button:has-text('arrow_back'), "
+                    "button[aria-label*='Back' i], "
+                    "button[aria-label*='Quay lại' i], "
+                    "button[aria-label*='Đóng' i], "
+                    "button:has-text('close')"
+                ).first
+                if drawer_back.count() > 0 and drawer_back.is_visible():
+                    drawer_back.click(force=True)
+                    time.sleep(0.8)
+                else:
                     break
-
-            # Enforce 16:9 aspect ratio & x1 count
-            ar_16_9 = page.locator("button:has-text('16:9')").first
-            if ar_16_9.count() > 0 and ar_16_9.is_visible():
-                ar_16_9.click(force=True)
-                time.sleep(0.3)
-
-            cnt_x1 = page.locator("button:has-text('x1'), button:has-text('1')").first
-            if cnt_x1.count() > 0 and cnt_x1.is_visible():
-                cnt_x1.click(force=True)
-                time.sleep(0.3)
-
-            save_btn = page.locator("button:has-text('Lưu'), button:has-text('Save')").first
-            if save_btn.count() > 0 and save_btn.is_visible() and save_btn.is_enabled():
-                save_btn.click(force=True)
-                time.sleep(1.2)
-            elif page.locator(".cdk-overlay-backdrop").count() > 0:
+            if page.locator(".cdk-overlay-backdrop").count() > 0:
                 page.keyboard.press("Escape")
                 time.sleep(0.5)
 
@@ -196,6 +236,17 @@ def _capture_new_image_bytes(page: Any, known_srcs: set[str]) -> bytes | None:
     return None
 
 
+def _get_visible_prompt_box(page: Any) -> Any:
+    """Returns the currently visible ProseMirror/contenteditable prompt box."""
+    for loc in page.locator("div.ProseMirror, [contenteditable='true']").all():
+        try:
+            if loc.is_visible():
+                return loc
+        except Exception:
+            continue
+    return None
+
+
 def _generate_single_image(page: Any, scene: Dict[str, Any], out_file: Path, debug_dir: Path) -> bool:
     scene_id = str(scene["scene_id"])
     prompt_text = str(scene["image_prompt"])
@@ -205,8 +256,8 @@ def _generate_single_image(page: Any, scene: Dict[str, Any], out_file: Path, deb
         page.screenshot(path=str(debug_dir / f"blocked_{scene_id}.png"))
         raise RuntimeError(f"Blocked by anti-bot / CAPTCHA gate ({captcha}) on scene {scene_id}")
 
-    prompt_box = page.locator("div.ProseMirror, [contenteditable='true']").first
-    if prompt_box.count() == 0:
+    prompt_box = _get_visible_prompt_box(page)
+    if prompt_box is None:
         page.screenshot(path=str(debug_dir / f"no_prompt_box_{scene_id}.png"))
         return False
 
@@ -224,7 +275,7 @@ def _generate_single_image(page: Any, scene: Dict[str, Any], out_file: Path, deb
     prompt_box.press("Control+A")
     prompt_box.press("Backspace")
     time.sleep(0.3)
-    prompt_box.fill(prompt_text)
+    prompt_box.fill(f"Generate 1 image in 16:9 using Nano Banana 2 (no video): {prompt_text}")
     time.sleep(0.8)
 
     is_exh, q_msg = detect_flow_quota_exhausted(page)
@@ -235,21 +286,54 @@ def _generate_single_image(page: Any, scene: Dict[str, Any], out_file: Path, deb
         "button[aria-label*='Bắt đầu tạo'], "
         "button[aria-label*='Start generation' i], "
         "button[aria-label*='Generate' i], "
+        "button[aria-label*='Gửi' i], "
+        "button:has(mat-icon:has-text('arrow_forward')), "
         "button:has-text('arrow_forward')"
-    ).first
-    if start_btn.count() == 0 or not start_btn.is_visible() or start_btn.is_disabled():
+    ).last
+    if start_btn.count() == 0 or not start_btn.is_visible():
+        page.screenshot(path=str(debug_dir / f"start_disabled_{scene_id}.png"))
+        return False
+
+    for _wait_btn in range(8):
+        if not start_btn.is_disabled():
+            break
+        prompt_box.click(force=True)
+        page.keyboard.press("End")
+        page.keyboard.press("Space")
+        time.sleep(0.8)
+
+    if start_btn.is_disabled():
         page.screenshot(path=str(debug_dir / f"start_disabled_{scene_id}.png"))
         return False
 
     start_btn.click(force=True)
     time.sleep(2.5)
+    page.screenshot(path=str(debug_dir / f"after_submit_{scene_id}.png"))
 
-    for appr_sel in ["[aria-label*='Always approve']", "[aria-label*='Approve']", "button:has-text('Phê duyệt')", "button:has-text('Approve')"]:
-        appr = page.locator(appr_sel).first
-        if appr.count() > 0 and appr.is_visible():
-            appr.click(force=True)
-            time.sleep(1.0)
+    for _ in range(12):
+        approved_now = False
+        for appr_sel in [
+            "[aria-label*='Luôn phê duyệt']",
+            "[aria-label*='Always approve']",
+            "button:has-text('Luôn phê duyệt')",
+            "button:has-text('Always approve')",
+            "[aria-label*='Phê duyệt']",
+            "[aria-label*='Approve']",
+            "button:has-text('Phê duyệt')",
+            "button:has-text('Approve')",
+        ]:
+            appr = page.locator(appr_sel).first
+            if appr.count() > 0 and appr.is_visible():
+                appr.click(force=True)
+                approved_now = True
+                time.sleep(1.5)
+                break
+        if approved_now:
             break
+        raw_early = _capture_new_image_bytes(page, known_srcs)
+        if raw_early and _save_canvas_image_as_1080p_png(raw_early, out_file):
+            return True
+        time.sleep(2.0)
 
     deadline = time.time() + 120.0
     while time.time() < deadline:
@@ -423,9 +507,13 @@ def main() -> None:
         if (seeds_dir / f"composite_{str(s['scene_id']).lower()}.png").exists()
     ]
     if saved_paths:
-        from app.services.hg3_visual_audit import audit_hg3_stills
+        from app.services.hg3_visual_audit import PAPERCUT_HG3_THRESHOLDS, audit_hg3_stills
 
-        audit_rep = audit_hg3_stills(saved_paths, report_path=episode_dir / "stills" / "hg3_visual_audit.json")
+        audit_rep = audit_hg3_stills(
+            saved_paths,
+            thresholds=PAPERCUT_HG3_THRESHOLDS,
+            report_path=episode_dir / "stills" / "hg3_visual_audit.json",
+        )
         print(f"HG3_VISUAL_AUDIT: passed={audit_rep['passed']} ({audit_rep['passed_stills']}/{audit_rep['total_stills']})")
 
     if len(saved_paths) < len(scenes):

@@ -254,3 +254,36 @@ def test_papercut_assembler_renders_1080p_ebur128_and_bounded_chapters(tmp_path:
         ts_part = ln.split(" - ")[0].strip()
         mm, ss = map(int, ts_part.split(":"))
         assert (mm * 60 + ss) < dur
+
+
+def test_papercut_hg3_thresholds_accept_dramatic_navy_and_reject_dark_cave(tmp_path: Path) -> None:
+    """Validates PAPERCUT_HG3_THRESHOLDS passes layered navy+cream contrast and fails dark caves/whiteouts."""
+    import numpy as np
+    from PIL import Image
+
+    from app.services.hg3_visual_audit import PAPERCUT_HG3_THRESHOLDS, analyze_still_frame
+
+    # 1. High-contrast layered navy cardstock backdrop + bright cream/gold diorama bands (PASS)
+    arr = np.full((720, 1280, 3), [30, 51, 74], dtype=np.uint8)
+    for y_idx in range(0, 720, 32):
+        arr[y_idx:min(720, y_idx + 12), :] = [239, 230, 210]
+    arr[180:540, 320:960] = [216, 180, 132]
+    arr[250:470, 460:820] = [48, 72, 98]
+    arr[310:410, 560:720] = [245, 232, 196]
+
+    diorama_png = tmp_path / "layered_navy.png"
+    Image.fromarray(arr, mode="RGB").save(str(diorama_png))
+    ok_res = analyze_still_frame(diorama_png, thresholds=PAPERCUT_HG3_THRESHOLDS)
+    assert ok_res["passed"] is True, ok_res
+
+    # 2. Pitch-black crushed cave (FAIL)
+    dark_png = tmp_path / "dark_cave.png"
+    Image.new("RGB", (1280, 720), (10, 10, 12)).save(str(dark_png))
+    dark_res = analyze_still_frame(dark_png, thresholds=PAPERCUT_HG3_THRESHOLDS)
+    assert dark_res["passed"] is False
+
+    # 3. Blown-out overexposed white canvas (FAIL)
+    white_png = tmp_path / "blown_white.png"
+    Image.new("RGB", (1280, 720), (252, 252, 252)).save(str(white_png))
+    white_res = analyze_still_frame(white_png, thresholds=PAPERCUT_HG3_THRESHOLDS)
+    assert white_res["passed"] is False

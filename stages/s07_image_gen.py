@@ -299,11 +299,12 @@ def run(ctx: RunContext) -> StageArtifact:
 
     hg3_audit_summary = None
     if is_papercut and not is_hermetic_test and images_generated:
-        from app.services.hg3_visual_audit import audit_hg3_stills
+        from app.services.hg3_visual_audit import PAPERCUT_HG3_THRESHOLDS, audit_hg3_stills
 
         audit_report = ctx.paths.root / "stills" / "hg3_visual_audit.json"
         hg3_audit = audit_hg3_stills(
             [Path(item["file_path"]) for item in images_generated],
+            thresholds=PAPERCUT_HG3_THRESHOLDS,
             report_path=audit_report,
         )
         if not hg3_audit["passed"]:
