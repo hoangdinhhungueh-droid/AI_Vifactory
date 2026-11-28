@@ -1003,6 +1003,98 @@ def validate_and_sanitize_director_plan(payload: Dict[str, Any]) -> Dict[str, An
     }
 
 
+def _run_papercut_stopmotion_director(
+    ctx: RunContext,
+    s3_artifact: StageArtifact,
+    market: str,
+    start_ts: float,
+) -> StageArtifact:
+    """Hh0zvOU1eeE 2.5D Layered Papercut Stop-Motion Director for --preset papercut_stopmotion."""
+    from app.services.papercut_director import (
+        direct_papercut_stopmotion_plan,
+        write_papercut_outputs,
+    )
+    from core.market_resolver import resolve_canonical_market
+
+    s9_path = ctx.paths.artifact_file(StageID.S9_VOICE_TTS.value)
+    if not s9_path.exists():
+        raise FileNotFoundError(
+            f"[s05_director_plan] Papercut stop-motion mode requires S09 voice & ASR artifact at '{s9_path}'."
+        )
+    s9_payload = json.loads(s9_path.read_text(encoding="utf-8")).get("payload", {})
+    audio_path = Path(str(s9_payload.get("audio_file") or (ctx.paths.audio_dir / "voice_narration.mp3")))
+    if not audio_path.exists():
+        raise FileNotFoundError(f"[s05_director_plan] S09 audio file missing at '{audio_path}'")
+
+    whisper_segs = s9_payload.get("segments") or []
+    if not whisper_segs:
+        seg_file = ctx.paths.audio_dir / "transcript_segments.json"
+        if seg_file.exists():
+            seg_doc = json.loads(seg_file.read_text(encoding="utf-8"))
+            whisper_segs = seg_doc.get("segments") or []
+    if not whisper_segs:
+        raise ValueError("[s05_director_plan] S09 missing measured word segments for papercut directing.")
+
+    grounding_claims: List[Dict[str, Any]] = []
+    s2_path = ctx.paths.artifact_file(StageID.S2_RESEARCH.value)
+    if s2_path.exists():
+        try:
+            s2_payload = json.loads(s2_path.read_text(encoding="utf-8")).get("payload", {})
+            grounding_claims = list(s2_payload.get("claims") or s2_payload.get("grounding_claims") or [])
+        except (OSError, json.JSONDecodeError) as s2_err:
+            logger.warning(f"[s05_director_plan] Could not read S2 grounding claims: {s2_err}")
+
+    s3_payload = s3_artifact.payload or {}
+    ep_title = str(s3_payload.get("title") or ctx.topic or ctx.run_id).strip()
+    try:
+        market_code = resolve_canonical_market(ctx=ctx)
+    except ValueError:
+        market_code = market or "EN"
+
+    max_dur = getattr(ctx, "max_duration_sec", None)
+    plan = direct_papercut_stopmotion_plan(
+        run_id=ctx.run_id,
+        transcript_segments=whisper_segs,
+        audio_path=audio_path,
+        grounding_claims=grounding_claims,
+        market=market_code,
+        title=ep_title,
+        max_duration_sec=float(max_dur) if max_dur else None,
+        dry_run=bool(ctx.dry_run),
+    )
+    exported = write_papercut_outputs(ctx.paths.root, plan)
+
+    payload: Dict[str, Any] = {
+        "schema_version": "director_plan.papercut.v1",
+        "project_id": ctx.run_id,
+        "episode_id": ctx.run_id,
+        "task_id": ctx.run_id,
+        "title": ep_title,
+        "format": "PAPERTRAILS_PAPERCUT_STOPMOTION",
+        "engine": "papercut_stopmotion",
+        "runtime_seconds": plan["duration"],
+        "total_scenes": plan["total_scenes"],
+        "papercut_plan_file": str(exported["papercut_plan"]),
+        "bulk_image_prompts_file": str(exported["bulk_image_prompts"]),
+        "flow_video_manifest_file": str(exported["flow_video_manifest"]),
+        "scenes": plan["scenes"],
+        "audit": plan.get("audit"),
+    }
+    prov = Provenance(
+        generator="stages.s05_director_plan.papercut_stopmotion",
+        latency_sec=round(time.time() - start_ts, 2),
+    )
+    artifact = StageArtifact(
+        run_id=ctx.run_id,
+        stage=STAGE,
+        status="ok",
+        payload=payload,
+        provenance=prov,
+    )
+    emit_artifact(artifact, ctx.paths)
+    return artifact
+
+
 def _run_papertrails_voice_first_director(
     ctx: RunContext,
     s3_artifact: StageArtifact,
@@ -1240,10 +1332,12 @@ def run(ctx: RunContext) -> StageArtifact:
 
     s3_artifact = validate_artifact(StageID.S3_SCRIPT, s3_raw)
 
-    # Voice-First Papertrails isolation path (live prod runs bypass legacy 2D/Veo generation)
+    # Voice-First isolation path (live prod runs branch between papercut_stopmotion and papertrails_3d)
     if ctx.config and ctx.config.name == "prod" and not ctx.dry_run:
         from core.market_resolver import resolve_canonical_market
         market = resolve_canonical_market(ctx=ctx)
+        if ctx.preset and getattr(ctx.preset, "name", "") == "papercut_stopmotion":
+            return _run_papercut_stopmotion_director(ctx, s3_artifact, market, start_ts)
         return _run_papertrails_voice_first_director(ctx, s3_artifact, market, start_ts)
 
     raw_scenes = s3_artifact.payload.get("scenes", [])

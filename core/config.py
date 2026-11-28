@@ -77,6 +77,8 @@ class RunContext(BaseModel):
     preset: Optional[Any] = None
     topic: Optional[str] = None
     max_veo_shots: Optional[int] = None
+    max_duration_sec: Optional[float] = None
+    burn_subtitles: bool = False
 
 
 def load_profile(profile_name: str = "prod", repo_root: Optional[Path] = None) -> PipelineConfig:

@@ -333,6 +333,124 @@ def _run_papertrails_3d_stage(
     return artifact
 
 
+def _run_papercut_flow_video_stage(ctx: RunContext, start_ts: float) -> StageArtifact:
+    """Dispatches real 16:9 Google Flow I2V generation across active Pro profiles for papercut_stopmotion."""
+    import sys
+
+    from vox.qa.gates import probe_media_file
+
+    pc_plan_path = ctx.paths.root / "papercut_plan.json"
+    if not pc_plan_path.exists():
+        raise FileNotFoundError(
+            f"[s08_video_gen] Papercut mode requires papercut_plan.json at '{pc_plan_path}'. Run S05 first."
+        )
+    pc_plan = json.loads(pc_plan_path.read_text(encoding="utf-8"))
+    scenes = pc_plan.get("scenes") or []
+    if not scenes:
+        raise ValueError(f"[s08_video_gen] papercut_plan.json has 0 scenes at '{pc_plan_path}'.")
+
+    ctx.paths.video_clips_dir.mkdir(parents=True, exist_ok=True)
+    missing_scenes: list[str] = []
+
+    for idx, sc in enumerate(scenes):
+        sc_id = str(sc.get("scene_id") or f"SCENE_{idx + 1:02d}")
+        clip_path = ctx.paths.video_clips_dir / f"clip_{sc_id.lower()}.mp4"
+        clip_ok = False
+        if not ctx.force and clip_path.exists() and clip_path.stat().st_size > 200000:
+            try:
+                validate_video_motion_temporal_delta(clip_path)
+                clip_ok = True
+            except (StaticFreezeFrameError, FileNotFoundError, OSError, subprocess.SubprocessError) as motion_err:
+                logger.warning(f"[s08_video_gen] Papercut clip '{clip_path.name}' invalid ({motion_err}); scheduling regen.")
+        if not clip_ok:
+            seed_path = ctx.paths.composite_seeds_dir / f"composite_{sc_id.lower()}.png"
+            if not seed_path.exists() or seed_path.stat().st_size < 1000:
+                raise FileNotFoundError(
+                    f"[s08_video_gen] Missing S07 seed image '{seed_path}' for {sc_id}. Run S07 first."
+                )
+            missing_scenes.append(sc_id)
+
+    if missing_scenes:
+        manifest_path = ctx.paths.root / "flow_video_manifest.json"
+        if not manifest_path.exists():
+            raise FileNotFoundError(
+                f"[s08_video_gen] Missing flow_video_manifest.json at '{manifest_path}'. Run S05 first."
+            )
+        repo_root = getattr(ctx.paths, "repo_root", None) or Path(__file__).resolve().parent.parent
+        dispatcher_py = repo_root / "scripts" / "flow_video_dispatcher.py"
+        cmd = [
+            sys.executable,
+            str(dispatcher_py),
+            "--episode",
+            ctx.run_id,
+            "--model",
+            "omni",
+            "--scenes",
+            ",".join(missing_scenes),
+        ]
+        if ctx.force:
+            cmd.append("--force")
+        logger.info(f"[s08_video_gen] Dispatching {len(missing_scenes)} papercut I2V clips via Google Flow...")
+        proc = subprocess.run(cmd, cwd=str(repo_root), check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"[s08_video_gen] Google Flow video dispatcher failed with exit code {proc.returncode} "
+                f"for scenes {missing_scenes}. Stopping fail-closed (Rule 118)."
+            )
+
+    video_assets: list[dict[str, Any]] = []
+    for idx, sc in enumerate(scenes):
+        sc_id = str(sc.get("scene_id") or f"SCENE_{idx + 1:02d}")
+        clip_path = ctx.paths.video_clips_dir / f"clip_{sc_id.lower()}.mp4"
+        if not clip_path.exists() or clip_path.stat().st_size <= 200000:
+            raise FileNotFoundError(
+                f"[s08_video_gen] Expected genuine Flow I2V clip >=200KB missing after dispatch: {clip_path}"
+            )
+        motion_delta = validate_video_motion_temporal_delta(clip_path)
+        probe_info = probe_media_file(clip_path)
+        clip_dur = float(probe_info.get("format", {}).get("duration") or sc.get("duration_sec") or 4.0)
+        sz = clip_path.stat().st_size
+        sha = compute_file_sha256(clip_path)
+        logger.info(f"[s08_video_gen] Verified papercut Flow clip '{clip_path.name}': dur={clip_dur:.2f}s motion={motion_delta:.2f}")
+        asset = VideoAsset(
+            shot_id=sc_id,
+            scene_id=sc_id,
+            file_path=str(clip_path),
+            account_slot=int(idx % 5) + 1,
+            duration_sec=clip_dur,
+            size_bytes=sz,
+            sha256=sha,
+            verified=True,
+            render_mode="papercut_flow_i2v",
+        )
+        video_assets.append(asset.model_dump())
+
+    payload = {
+        "task_id": ctx.run_id,
+        "pipeline_mode": "papercut_stopmotion",
+        "total_clips": len(video_assets),
+        "total_veo_shots": len(video_assets),
+        "total_vox_native_shots": 0,
+        "video_clips_dir": str(ctx.paths.video_clips_dir),
+        "clips": video_assets,
+        "frame_chain": [],
+        "total_chained_shots": 0,
+    }
+    prov = Provenance(
+        generator="stages.s08_video_gen.papercut",
+        latency_sec=round(time.time() - start_ts, 2),
+    )
+    artifact = StageArtifact(
+        run_id=ctx.run_id,
+        stage=STAGE,
+        status="ok",
+        payload=payload,
+        provenance=prov,
+    )
+    emit_artifact(artifact, ctx.paths)
+    return artifact
+
+
 @pipeline_stage(
     id="s08_video_gen",
     order=8,
@@ -401,6 +519,14 @@ def run(ctx: RunContext) -> StageArtifact:
     elif all_dicts:
         for i, sc in enumerate(scenes):
             scene_durations[i] = float(sc.get("duration_est_sec") or ctx.config.video_generation.duration_per_clip_sec)
+
+    # [Papercut Stop-Motion Track (Hh0zvOU1eeE)]
+    is_papercut = bool(
+        (ctx.preset and getattr(ctx.preset, "name", "") == "papercut_stopmotion")
+        or (ctx.paths.root / "papercut_plan.json").exists()
+    )
+    if is_papercut and not ctx.dry_run and ctx.config.name != "e2e_min":
+        return _run_papercut_flow_video_stage(ctx, start_ts)
 
     # [FT-302 / Papertrails Revolution]
     # Live prod runs use Papertrails 3D exclusively (--stills-only preview or parallel 1080p med render)

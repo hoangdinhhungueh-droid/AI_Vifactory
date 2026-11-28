@@ -22,6 +22,8 @@ stateDiagram-v2
     S11_QC --> [*]
 ```
 
+- **Papercut Track (`--preset papercut_stopmotion`, `PAPERCUT_STOPMOTION_STAGES`)**: `S01..S04 -> S09 (ASR) -> S05 (Papercut Beats) -> S07 (Flow Nano Banana 2 16:9 + HG3) -> S08 (Flow I2V) -> S10 (Trim + 2f Blink + 60% Vignette + R128) -> S11_QC`.
+
 ---
 
 ## 2. PYDANTIC SCHEMAS CHUẨN TẮC

@@ -148,9 +148,34 @@ def run(ctx: RunContext) -> StageArtifact:
     if ctx.paths.composite_seeds_dir.exists():
         (ctx.paths.composite_seeds_dir / "prompts.txt").write_text("\n".join(bulk_lines), encoding="utf-8")
 
+    is_papercut = bool(
+        (ctx.preset and getattr(ctx.preset, "name", "") == "papercut_stopmotion")
+        or (ctx.paths.root / "papercut_plan.json").exists()
+    )
     images_generated: List[Dict[str, Any]] = []
     missing_scenes: List[str] = []
     is_hermetic_test = bool(ctx.dry_run or (ctx.config and ctx.config.name == "e2e_min"))
+
+    if is_papercut and not is_hermetic_test:
+        need_dispatch = any(
+            ctx.force
+            or not ctx.paths.seed_image_path(sc.get("scene_id", f"SCENE_{idx + 1:02d}")).exists()
+            or ctx.paths.seed_image_path(sc.get("scene_id", f"SCENE_{idx + 1:02d}")).stat().st_size <= 20480
+            for idx, sc in enumerate(scenes)
+        )
+        if need_dispatch:
+            import subprocess
+            import sys
+            disp_cmd = [
+                sys.executable,
+                str(ctx.paths.repo_root / "scripts" / "flow_image_dispatcher.py"),
+                "--episode",
+                ctx.run_id,
+            ]
+            if ctx.force:
+                disp_cmd.append("--force")
+            logger.info(f"[s07_image_gen] Dispatching Google Flow Nano Banana 2 images: {' '.join(disp_cmd)}")
+            subprocess.run(disp_cmd, cwd=str(ctx.paths.repo_root), check=False, timeout=2400)
 
     for sc in scenes:
         sc_id = sc.get("scene_id", "SCENE_01")
@@ -272,6 +297,29 @@ def run(ctx: RunContext) -> StageArtifact:
             details={"missing_scenes": missing_scenes, "prompts_file": str(bulk_prompts_file)}
         )
 
+    hg3_audit_summary = None
+    if is_papercut and not is_hermetic_test and images_generated:
+        from app.services.hg3_visual_audit import audit_hg3_stills
+
+        audit_report = ctx.paths.root / "stills" / "hg3_visual_audit.json"
+        hg3_audit = audit_hg3_stills(
+            [Path(item["file_path"]) for item in images_generated],
+            report_path=audit_report,
+        )
+        if not hg3_audit["passed"]:
+            raise GateError(
+                STAGE,
+                f"Mat Than HG3 Visual Audit FAILED on papercut seeds ({hg3_audit['failed_stills']}/{hg3_audit['total_stills']}): "
+                + "; ".join(hg3_audit["violations"][:4]),
+                details=hg3_audit,
+            )
+        hg3_audit_summary = {
+            "passed": True,
+            "report_path": str(audit_report),
+            "total_stills": hg3_audit["total_stills"],
+            "summary": hg3_audit["summary"],
+        }
+
     # Refresh Master Scene package with authentic composite seed images (Rule 121 & 140)
     master_sheet_manifest = None
     try:
@@ -307,6 +355,7 @@ def run(ctx: RunContext) -> StageArtifact:
         "composite_seeds_dir": str(ctx.paths.composite_seeds_dir),
         "aspect_ratio": "16:9",
         "style_prefix": style_prefix if is_story else None,
+        "hg3_visual_audit": hg3_audit_summary,
         "images": images_generated,
         "scenes": scenes,
         "master_sheets": {

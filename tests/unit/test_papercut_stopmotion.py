@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""tests/unit/test_papercut_stopmotion.py — Unit tests for 2.5D papercut stop-motion track (FT-401..404)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any, Dict, List
+
+
+def _sample_whisper_segments(total_sec: float = 90.0) -> List[Dict[str, Any]]:
+    """Builds measured sentence segments spanning total_sec without external fixtures."""
+    sentences = [
+        "Markets trembled as bond yields surged past five percent overnight.",
+        "Behind closed doors, central bank officials drafted an emergency liquidity plan.",
+        "Retail savers lined up outside regional branches before dawn.",
+        "A massive paper reserve quietly shrank beneath rising redemption claims.",
+        "Regulators insisted the stabilization fund held ample cash buffers.",
+        "Weeks later, an internal audit revealed three hidden leverage ratios.",
+        "Bond dealers halted quotes across short-term treasury auctions.",
+        "Pension portfolios absorbed sudden mark-to-market losses across Seoul.",
+        "Emergency committees convened through the weekend to cap systemic contagion.",
+        "Each rescue pledge bought only forty-eight hours of calm.",
+        "Smaller regional lenders watched interbank funding dry up completely.",
+        "Depositors shifted capital into gold bars and dollar money funds.",
+        "Parliament demanded unredacted ledgers from the oversight bureau.",
+        "The paper shield cracked under real liquidity pressure.",
+        "Policy makers faced a stark choice between inflation and default.",
+        "Foreign desks pulled capital out of emerging bond ETFs.",
+        "Credit spreads widened to levels unseen since the credit crunch.",
+        "Fresh treasury bills required steep yield concessions to clear.",
+        "Taxpayers ultimately shouldered the cost of deferred losses.",
+        "The silent arithmetic of debt finally surfaced in public.",
+    ]
+    step = total_sec / len(sentences)
+    segments: List[Dict[str, Any]] = []
+    for idx, sent in enumerate(sentences):
+        t0 = round(idx * step, 3)
+        t1 = round((idx + 1) * step, 3)
+        raw_words = sent.split()
+        w_step = (t1 - t0) / max(1, len(raw_words))
+        words = [
+            {
+                "word": w,
+                "start": round(t0 + wi * w_step, 3),
+                "end": round(t0 + (wi + 1) * w_step, 3),
+            }
+            for wi, w in enumerate(raw_words)
+        ]
+        segments.append({"start": t0, "end": t1, "text": sent, "words": words})
+    return segments
+
+
+def test_papercut_preset_loads_with_valid_schema() -> None:
+    """Validates papercut_stopmotion.yaml against canonical Preset pydantic schema."""
+    from app.services.preset_loader import load_preset
+
+    preset = load_preset("papercut_stopmotion")
+    assert preset.name == "papercut_stopmotion"
+    assert round(sum(b.share for b in preset.beats), 6) == 1.0
+    assert preset.duration_window_s.min < preset.duration_window_s.target < preset.duration_window_s.max
+    assert preset.narration.word_budget.min < preset.narration.word_budget.max
+
+
+def test_papercut_orchestrator_wiring_and_run_context(tmp_path: Path) -> None:
+    """Ensures PAPERCUT_STOPMOTION_STAGES includes S07 -> S08 -> S10 -> S11 and RunContext fields."""
+    from core.config import RunContext, load_profile
+    from core.contracts.stages import StageID
+    from core.paths import RunPaths
+    from core.run_manifest import RunManifest
+    from orchestrator.run_pipeline import PAPERCUT_STOPMOTION_STAGES
+
+    expected_tail = [
+        StageID.S9_VOICE_TTS,
+        StageID.S5_DIRECTOR_PLAN,
+        StageID.S7_IMAGE_GEN,
+        StageID.S8_VIDEO_GEN,
+        StageID.S10_RENDER,
+        StageID.S11_QC,
+    ]
+    assert PAPERCUT_STOPMOTION_STAGES[-6:] == expected_tail
+
+    cfg = load_profile("prod")
+    paths = RunPaths(tmp_path / "test_papercut_ctx")
+    manifest = RunManifest.load_or_create(paths, profile="prod")
+    ctx = RunContext(
+        run_id="test_papercut_ctx",
+        paths=paths,
+        manifest=manifest,
+        config=cfg,
+        max_duration_sec=60.0,
+        burn_subtitles=False,
+    )
+    assert ctx.max_duration_sec == 60.0
+    assert ctx.burn_subtitles is False
+
+
+def test_segment_transcript_into_beats_honors_max_duration() -> None:
+    """Segments Whisper transcript 1 sentence = 1 beat and enforces --max-duration pilot cap."""
+    from app.services.papercut_director import segment_transcript_into_beats
+
+    segs = _sample_whisper_segments(total_sec=90.0)
+    beats = segment_transcript_into_beats(segs, max_duration_sec=60.0)
+
+    assert len(beats) >= 10
+    assert beats[0]["start"] == 0.0
+    assert beats[-1]["end"] <= 64.0
+    for idx, beat in enumerate(beats):
+        assert beat["idx"] == idx
+        assert beat["scene_id"] == f"SCENE_{idx + 1:02d}"
+        assert beat["duration_sec"] > 0.5
+        if idx > 0:
+            assert beat["start"] >= beats[idx - 1]["end"] - 0.05
+
+
+def test_direct_papercut_plan_dry_run_and_fail_closed_audit(tmp_path: Path) -> None:
+    """Verifies dry_run plan outputs clean prompts and audit_papercut_plan rejects desk/text clutter."""
+    from app.services.papercut_director import (
+        audit_papercut_plan,
+        direct_papercut_stopmotion_plan,
+        write_papercut_outputs,
+    )
+
+    segs = _sample_whisper_segments(total_sec=75.0)
+    audio_path = tmp_path / "voice_narration.mp3"
+    audio_path.write_bytes(b"ID3" + b"\x00" * 512)
+
+    plan = direct_papercut_stopmotion_plan(
+        run_id="KR_EP9999_papercut_test",
+        transcript_segments=segs,
+        audio_path=audio_path,
+        grounding_claims=[{"metric": "5.2%", "claim_text": "Bond yields climbed rapidly"}],
+        market="KR",
+        title="Bond Shock",
+        max_duration_sec=60.0,
+        dry_run=True,
+    )
+    assert plan["audit"]["passed"] is True
+    assert plan["total_scenes"] == len(plan["scenes"]) >= 10
+
+    written = write_papercut_outputs(tmp_path, plan)
+    for key in ("papercut_plan", "bulk_image_prompts", "flow_video_manifest", "director_plan"):
+        assert written[key].exists() and written[key].stat().st_size > 100
+
+    dp_json = json.loads(written["director_plan"].read_text(encoding="utf-8"))
+    assert dp_json["episode_id"] == "KR_EP9999_papercut_test"
+    assert len({sc["camera"] for sc in dp_json["scenes"]}) >= 6
+
+    # Fail-closed rejection when outer wooden desk / typography terms appear in image_prompt
+    corrupted = json.loads(json.dumps(plan))
+    corrupted["scenes"][0]["image_prompt"] = "Wide wooden desk table with glowing subtitle text overlay"
+    corrupted_audit = audit_papercut_plan(corrupted)
+    assert corrupted_audit["passed"] is False
+    assert corrupted_audit["violations"]
+
+
+def test_papercut_assembler_renders_1080p_ebur128_and_bounded_chapters(tmp_path: Path) -> None:
+    """Runs real FFmpeg assembly of 3 clips + WAV voice and validates 1080p, LUFS, and chapters."""
+    from app.services.papercut_assembler import assemble_papercut_stopmotion_video
+    from vox.ffmpeg_utils import get_ffmpeg_binary
+    from vox.qa.gates import measure_ebur128_loudness, probe_media_file
+
+    ffmpeg_bin = get_ffmpeg_binary()
+    clips_dir = tmp_path / "clips"
+    clips_dir.mkdir(parents=True, exist_ok=True)
+
+    clip_paths: List[Path] = []
+    for i in range(3):
+        clip_p = clips_dir / f"clip_scene_{i + 1:02d}.mp4"
+        subprocess.run(
+            [
+                ffmpeg_bin,
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=1920x1080:r=30:d=2.2",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                str(clip_p),
+            ],
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        clip_paths.append(clip_p)
+
+    voice_wav = tmp_path / "voice.wav"
+    subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=6.0",
+            "-c:a",
+            "pcm_s16le",
+            str(voice_wav),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+
+    final_mp4 = tmp_path / "final.mp4"
+    chapters_txt = tmp_path / "chapters.txt"
+    scenes_meta = [
+        {"scene_id": "SCENE_01", "start": 0.0, "end": 2.0, "headline": "Opening Vault", "blink_transition": False},
+        {"scene_id": "SCENE_02", "start": 2.0, "end": 4.0, "headline": "Redacted Ledger", "blink_transition": True},
+        {"scene_id": "SCENE_03", "start": 4.0, "end": 6.0, "headline": "Systemic Crack", "blink_transition": False},
+    ]
+
+    result = assemble_papercut_stopmotion_video(
+        clip_paths=clip_paths,
+        scene_durations=[2.0, 2.0, 2.0],
+        voice_path=voice_wav,
+        final_output=final_mp4,
+        chapters_output=chapters_txt,
+        scenes_meta=scenes_meta,
+        vignette_strength=0.60,
+        blink_frames=2,
+        burn_subtitles=False,
+        seed=42,
+    )
+
+    assert final_mp4.exists() and final_mp4.stat().st_size > 10000
+    assert result["duration_in_frames"] > 0
+    assert len(result["chapters"]) >= 1
+
+    probe = probe_media_file(final_mp4)
+    v_stream = next(s for s in probe["streams"] if s["codec_type"] == "video")
+    a_stream = next(s for s in probe["streams"] if s["codec_type"] == "audio")
+    dur = float(probe["format"]["duration"])
+    assert int(v_stream["width"]) == 1920
+    assert int(v_stream["height"]) == 1080
+    assert v_stream["codec_name"] == "h264"
+    assert a_stream["codec_name"] == "aac"
+    assert abs(dur - 6.0) <= 0.3
+
+    loudness = measure_ebur128_loudness(final_mp4)
+    assert -17.5 <= float(loudness["integrated_lufs"]) <= -14.5
+    assert float(loudness["true_peak_dbtp"]) <= -2.0
+
+    ch_lines = [ln.strip() for ln in chapters_txt.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert ch_lines and ch_lines[0].startswith("00:00")
+    for ln in ch_lines:
+        ts_part = ln.split(" - ")[0].strip()
+        mm, ss = map(int, ts_part.split(":"))
+        assert (mm * 60 + ss) < dur

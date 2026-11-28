@@ -56,6 +56,46 @@
 
 ---
 
+### [FT-401] 2.5D Layered Papercut Stop-Motion Director (`papercut_stopmotion` Track)
+- **Trạng thái**: `ACTIVE`
+- **File Code**: `app/services/papercut_director.py`, `stages/s05_director_plan.py`, `config/prompts/papercut_stopmotion_image.md`, `config/prompts/papercut_stopmotion_video.md`, `config/presets/papercut_stopmotion.yaml`
+- **Hàm/Service**: `segment_transcript_into_beats`, `direct_papercut_stopmotion_plan`, `audit_papercut_plan`, `write_papercut_outputs`, `_run_papercut_stopmotion_director`
+- **Input Contract**: `S09` audio + real `faster-whisper`/`WordBoundary` timestamps (`--max-duration` optional pilot cap), `S02` grounding claims, `S03` script
+- **Output Contract**: `papercut_plan.json`, `flow_video_manifest.json`, `bulk_image_prompts.txt`, `director_plan.json`, `s05_director_plan/artifact.json`
+- **Logic cốt lõi**: Phân đoạn 1 câu = 1 nhịp thị giác (`2.8s–5.5s`), 1 Hero Object + tối đa 3 Supporting Objects cắt giấy cardstock/kraft nhiều lớp có bóng đổ sâu & khoảng âm, 0% chữ/khung viền/mặt bàn, camera khóa tĩnh 100%, nhịp dựng 70% xếp lớp từ hậu cảnh ra tiền cảnh + 30% vi rung giấy sống động.
+
+---
+
+### [FT-402] Google Flow Multi-Account Nano Banana 2 16:9 Image Dispatcher & Mắt Thần HG3
+- **Trạng thái**: `ACTIVE`
+- **File Code**: `scripts/flow_image_dispatcher.py`, `stages/s07_image_gen.py`, `app/services/hg3_visual_audit.py`
+- **Hàm/Service**: `run_dispatcher`, `_dispatch_scene`, `run`
+- **Input Contract**: `papercut_plan.json` / `bulk_image_prompts.txt`
+- **Output Contract**: `composite_seeds/composite_<scene_id>.png` (`1920x1080` 16:9) + `hg3_visual_audit.json` + `s07_image_gen/artifact.json`
+- **Logic cốt lõi**: Luân phiên 5 profile Chrome thật đã xác thực (`acc_04`, `acc_02`, `acc_07`, `acc_03`, `acc_01`), ép chế độ `Image / Nano Banana 2 / 16:9 / x1`, tải ảnh độ phân giải cao, dừng fail-closed nếu gặp CAPTCHA/hết quota, kiểm định pixel Mắt Thần HG3.
+
+---
+
+### [FT-403] Google Flow I2V 5-Account Video Dispatcher (`papercut_flow_i2v`)
+- **Trạng thái**: `ACTIVE`
+- **File Code**: `scripts/flow_video_dispatcher.py`, `stages/s08_video_gen.py`
+- **Hàm/Service**: `_run_papercut_flow_video_stage`, `validate_video_motion_temporal_delta`
+- **Input Contract**: `papercut_plan.json`, `flow_video_manifest.json`, `composite_seeds/composite_<scene_id>.png`
+- **Output Contract**: `video_clips/clip_<scene_id>.mp4` (`> 200KB`, verified motion delta) + `s08_video_gen/artifact.json`
+- **Logic cốt lõi**: Điều phối I2V khóa camera qua Google Flow (`--model omni`) sử dụng prompt động học xếp giấy từ `papercut_stopmotion_video.md`, kiểm tra delta chuyển động thời gian thực fail-closed.
+
+---
+
+### [FT-404] Clean Papercut Blink + 60% Vignette + Post-AAC R128 Assembler
+- **Trạng thái**: `ACTIVE`
+- **File Code**: `app/services/papercut_assembler.py`, `stages/s10_render.py`, `stages/s11_qc.py`
+- **Hàm/Service**: `assemble_papercut_stopmotion_video`, `_build_ground_truth_chapters`, `_encode_normalized_aac`
+- **Input Contract**: `clip_*.mp4`, `papercut_plan.json`, `voice_narration.mp3` (`burn_subtitles: false` mặc định)
+- **Output Contract**: `10_render/final.mp4` (`1920x1080`, `30fps`, `-16.0 LUFS`, `<= -2.0 dBTP`), `10_render/chapters.txt`, `remotion_props.json`
+- **Logic cốt lõi**: Cắt khớp thời lượng từng câu (tối đa `1.25x setpts` + `tpad`), chèn hiệu ứng chớp chuyển cảnh `2-frame Blink`, áp Vignette tối 60% đồng nhất biên, không đè chữ/bìa ghi chú, xuất chương YouTube bám sát thời lượng thực.
+
+---
+
 ## Legacy Quarantined Engines (`FT-201` / `FT-203` / `FT-204` / `FT-206` / `FT-207`)
 - **Trạng thái**: `QUARANTINED_LEGACY`
 - **Ghi chú**: Đã bị bỏ qua hoàn toàn trong luồng `prod` (`PAPERTRAILS_VOICE_FIRST_STAGES`). Các hàm helper cũ trong `stages/s05_director_plan.py` và `stages/s10_render.py` chỉ giữ lại cho bộ kiểm thử `e2e_min` / tương thích ngược unit test cho tới khi dọn bỏ hoàn toàn.

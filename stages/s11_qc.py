@@ -503,6 +503,21 @@ def run(ctx: RunContext) -> StageArtifact:
 
     # Hard Gate Checks (Boss Item 3.4 & T10: legal S4 flag, resolution, duration)
     hard_failures = []
+    pc_plan_path = ctx.paths.root / "papercut_plan.json"
+    if pc_plan_path.exists():
+        try:
+            from app.services.papercut_director import audit_papercut_plan
+
+            pc_data = json.loads(pc_plan_path.read_text(encoding="utf-8"))
+            pc_audit = audit_papercut_plan(pc_data)
+            qc_details["papercut_plan_audit"] = pc_audit
+            if not pc_audit["passed"]:
+                hard_failures.append(
+                    "Papercut Stop-Motion Plan Audit failed: " + "; ".join(pc_audit["violations"])
+                )
+        except Exception as _pc_err:
+            hard_failures.append(f"Failed to audit papercut_plan.json: {_pc_err}")
+
     pt_timeline_path = ctx.paths.root / "timeline.json"
     if pt_timeline_path.exists():
         try:

@@ -455,6 +455,40 @@ def _validate_and_assemble_video(
     if not ass_file.exists() or ass_file.stat().st_size == 0:
         raise MissingSubtitlesError(f"Stage S10 requires valid subtitles file at '{ass_file}'")
 
+    # [Papercut Stop-Motion Track (Hh0zvOU1eeE)]
+    pc_plan_path = ctx.paths.root / "papercut_plan.json"
+    is_papercut = bool(
+        (ctx.preset and getattr(ctx.preset, "name", "") == "papercut_stopmotion")
+        or pc_plan_path.exists()
+    )
+    if is_papercut and pc_plan_path.exists():
+        from app.services.papercut_assembler import assemble_papercut_stopmotion_video
+
+        pc_doc = json.loads(pc_plan_path.read_text(encoding="utf-8"))
+        pc_scenes = pc_doc.get("scenes") or []
+        clip_paths = _validate_rendered_clips(ctx, clips)
+        if len(clip_paths) < len(pc_scenes):
+            raise MissingClipsError(
+                f"Stage S10 papercut mismatch: {len(clip_paths)} verified clips < {len(pc_scenes)} planned scenes"
+            )
+        clip_paths = clip_paths[: len(pc_scenes)]
+        scene_durations = [float(sc.get("duration_sec") or 4.0) for sc in pc_scenes]
+        assemble_papercut_stopmotion_video(
+            clip_paths=clip_paths,
+            scene_durations=scene_durations,
+            voice_path=Path(audio_file),
+            final_output=final_mp4,
+            chapters_output=ctx.paths.final_render_dir / "chapters.txt",
+            scenes_meta=pc_scenes,
+            vignette_strength=float(pc_doc.get("vignette_strength", 0.60)),
+            blink_frames=int(pc_doc.get("blink_transition_frames", 2)),
+            bgm_db=float(pc_doc.get("bgm_db", -22.0)),
+            burn_subtitles=bool(getattr(ctx, "burn_subtitles", False)),
+            ass_subtitles=ass_file,
+            seed=int(pc_doc.get("seed", 42)),
+        )
+        return
+
     # [FT-303] Check for Papertrails Master 3D Video -> lossless video copy + procedural Foley SFX + two-pass EBU R128
     pt_master = ctx.paths.root / "master_papertrails.mp4"
     if pt_master.exists() and pt_master.stat().st_size > 1000:
@@ -807,11 +841,38 @@ def _run_stage_s10_internal(ctx: RunContext, start_ts: float) -> StageArtifact:
             for i, sc in enumerate(s5_scenes)
         ]
 
-    # Populate per-scene props from Papertrails timeline.json when single master 3D video is provided
+    # Populate per-scene props from Papercut or Papertrails timeline when applicable
     props_clips = clips
+    pc_plan_path = ctx.paths.root / "papercut_plan.json"
+    is_papercut = bool(
+        (ctx.preset and getattr(ctx.preset, "name", "") == "papercut_stopmotion")
+        or pc_plan_path.exists()
+    )
+    if is_papercut and pc_plan_path.exists():
+        try:
+            pc_doc = json.loads(pc_plan_path.read_text(encoding="utf-8"))
+            pc_scenes = pc_doc.get("scenes") or []
+            if pc_scenes:
+                if float(pc_doc.get("duration") or 0.0) > 0:
+                    audio_duration_sec = float(pc_doc["duration"])
+                props_clips = [
+                    {
+                        "scene_id": str(sc.get("scene_id") or f"SCENE_{idx + 1:02d}"),
+                        "duration_sec": max(0.2, float(sc.get("duration_sec") or 4.0)),
+                        "render_mode": "papercut_flow_i2v",
+                        "narration": sc.get("narration", ""),
+                        "headline": sc.get("title", ""),
+                        "file_path": (clips[idx].get("file_path", "") if idx < len(clips) else ""),
+                    }
+                    for idx, sc in enumerate(pc_scenes)
+                ]
+        except (OSError, json.JSONDecodeError, KeyError, ValueError) as pc_err:
+            logger.warning(f"[s10_render] Could not expand Papercut plan scenes: {pc_err}")
+
     pt_timeline_path = ctx.paths.root / "timeline.json"
     if (
-        len(clips) == 1
+        not is_papercut
+        and len(clips) == 1
         and clips[0].get("render_mode") == "papertrails_3d"
         and pt_timeline_path.exists()
     ):
@@ -845,18 +906,19 @@ def _run_stage_s10_internal(ctx: RunContext, start_ts: float) -> StageArtifact:
 
     # Export ground-truth YouTube chapters synchronized from remotion_props/timeline.json (Rule 120 & 135)
     chapters_file = ctx.paths.final_render_dir / "chapters.txt"
-    try:
-        from app.services.seo_package_forge import sync_exact_chapters_from_remotion
-        ch_lines = sync_exact_chapters_from_remotion(
-            task_id=ctx.run_id,
-            market=getattr(ctx.manifest, "market", "EN") or "EN",
-            title=render_props.title,
-            remotion_props_path=str(props_file),
-        )
-        if ch_lines:
-            chapters_file.write_text("\n".join(ch_lines) + "\n", encoding="utf-8")
-    except Exception as ch_err:
-        logger.debug(f"[s10_render] Ground-truth chapter export notice: {ch_err}")
+    if not (is_papercut and chapters_file.exists() and chapters_file.stat().st_size > 0):
+        try:
+            from app.services.seo_package_forge import sync_exact_chapters_from_remotion
+            ch_lines = sync_exact_chapters_from_remotion(
+                task_id=ctx.run_id,
+                market=getattr(ctx.manifest, "market", "EN") or "EN",
+                title=render_props.title,
+                remotion_props_path=str(props_file),
+            )
+            if ch_lines:
+                chapters_file.write_text("\n".join(ch_lines) + "\n", encoding="utf-8")
+        except Exception as ch_err:
+            logger.debug(f"[s10_render] Ground-truth chapter export notice: {ch_err}")
 
     sz = final_mp4.stat().st_size if final_mp4.exists() else 0
     sha = compute_file_sha256(final_mp4) if final_mp4.exists() else "none"

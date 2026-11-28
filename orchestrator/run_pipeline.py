@@ -80,6 +80,19 @@ PAPERTRAILS_VOICE_FIRST_STAGES: List[StageID] = [
     StageID.S11_QC,
 ]
 
+PAPERCUT_STOPMOTION_STAGES: List[StageID] = [
+    StageID.S1_IDEATION,
+    StageID.S2_RESEARCH,
+    StageID.S3_SCRIPT,
+    StageID.S4_CRITIC_SCRIPT,
+    StageID.S9_VOICE_TTS,
+    StageID.S5_DIRECTOR_PLAN,
+    StageID.S7_IMAGE_GEN,
+    StageID.S8_VIDEO_GEN,
+    StageID.S10_RENDER,
+    StageID.S11_QC,
+]
+
 
 def resolve_stage_index(token: Optional[str], stage_list: List[StageID]) -> Optional[int]:
     """Resolves CLI stage identifier (e.g. 's1', 's01', 's01_ideation', 'ideation', '1') to stage_list index."""
@@ -251,6 +264,8 @@ def execute_pipeline(
     preset: Optional[str] = None,
     stop_after: Optional[str] = None,
     max_veo_shots: Optional[int] = None,
+    max_duration_sec: Optional[float] = None,
+    burn_subtitles: bool = False,
     pilot: bool = False,
     upload_youtube: bool = False,
     human_gates: Optional[bool] = None,
@@ -314,6 +329,8 @@ def execute_pipeline(
         preset=loaded_preset,
         topic=topic,
         max_veo_shots=max_veo_shots,
+        max_duration_sec=max_duration_sec,
+        burn_subtitles=burn_subtitles,
     )
 
     # Determine Human Gates policy
@@ -402,8 +419,18 @@ def execute_pipeline(
         (tok or "").strip().lower() in legacy_stage_tokens
         for tok in (only_stage, from_stage, effective_to)
     )
-    use_voice_first = bool(config.name == "prod" and not dry_run and not explicit_legacy_target)
-    stage_list = list(PAPERTRAILS_VOICE_FIRST_STAGES) if use_voice_first else list(StageID)
+    use_papercut = bool(
+        config.name == "prod"
+        and not dry_run
+        and not explicit_legacy_target
+        and preset_name == "papercut_stopmotion"
+    )
+    use_voice_first = bool(config.name == "prod" and not dry_run and not explicit_legacy_target and not use_papercut)
+    stage_list = (
+        list(PAPERCUT_STOPMOTION_STAGES)
+        if use_papercut
+        else (list(PAPERTRAILS_VOICE_FIRST_STAGES) if use_voice_first else list(StageID))
+    )
     start_idx = 0
     if from_stage:
         resolved_from = resolve_stage_index(from_stage, stage_list)
@@ -474,6 +501,8 @@ def execute_pipeline(
                     "market": str(getattr(getattr(ctx, "config", None), "market", "") or ""),
                     "profile": str(config.name),
                     "dry_run": bool(getattr(ctx, "dry_run", False)),
+                    "max_duration_sec": getattr(ctx, "max_duration_sec", None),
+                    "burn_subtitles": bool(getattr(ctx, "burn_subtitles", False)),
                     "stills_only": bool(getattr(ctx, "stills_only", False)) if stage == StageID.S8_VIDEO_GEN else False,
                 },
             )
@@ -631,7 +660,15 @@ def execute_pipeline(
                         print("🛡️ Script Audit:       PASS (Dual Critic Council Rule 444 & 445)")
                         print(f"📄 Script Artifact:    {s3_art_path}")
                         print("\nStory script validated and locked into master run manifest.")
-                        if use_voice_first:
+                        if use_papercut:
+                            hg2_next_cmd = (
+                                f"python -m orchestrator.run_pipeline --run-id {effective_run_id} "
+                                f"--preset {preset_name} --from s09_voice_tts --to s07_image_gen"
+                            )
+                            print("\n👉 NEXT STEP: Synthesize Voice + Real ASR, Direct 2.5D Papercut Beats & Generate Flow Stills")
+                            print("Execute CLI Command:")
+                            print(hg2_next_cmd)
+                        elif use_voice_first:
                             hg2_next_cmd = (
                                 f"python -m orchestrator.run_pipeline --run-id {effective_run_id} "
                                 f"--preset {preset_name} --from s09_voice_tts --to s08_video_gen --stills-only"
@@ -673,8 +710,8 @@ def execute_pipeline(
                 # ------------------------------------------------------------------
                 # HUMAN GATE 3: After Image Generation (S07 Image Gen)
                 # ------------------------------------------------------------------
-                if stage == StageID.S7_IMAGE_GEN and effective_human_gates and (only_target_idx is None or only_target_idx == 6):
-                    if effective_to is None or resolve_stage_index(effective_to, stage_list) <= 6 or only_target_idx == 6:
+                if stage == StageID.S7_IMAGE_GEN and effective_human_gates and (only_target_idx is None or only_target_idx == idx):
+                    if effective_to is None or resolve_stage_index(effective_to, stage_list) <= idx or only_target_idx == idx:
                         total_imgs = len(_artifact.payload.get("images", [])) if isinstance(_artifact.payload, dict) else 0
                         ms_dir = paths.root / "master_sheets"
                         sys_sheet = ms_dir / "master_sheet_system.html"
@@ -820,8 +857,10 @@ def main():
     parser.add_argument("--force", action="store_true", help="Force re-generation of all artifacts ignoring cache")
     parser.add_argument("--topic", default=None, help="Optional topic seed string")
     parser.add_argument("--market", default=None, help="Canonical market (EN, JA, KR, VN)")
-    parser.add_argument("--preset", default="story_forensic", help="Pipeline track preset (e.g. story_forensic, macro_legacy)")
+    parser.add_argument("--preset", default="story_forensic", help="Pipeline track preset (e.g. story_forensic, macro_legacy, papercut_stopmotion)")
     parser.add_argument("--max-veo-shots", type=int, default=None, help="Maximum number of Veo shots to generate (quota management)")
+    parser.add_argument("--max-duration", type=float, default=None, help="Cap beat segmentation & final duration (e.g. 60 for 1-min pilot)")
+    parser.add_argument("--burn-subtitles", action="store_true", help="Burn ASS captions into final video (default off for clean papercut track)")
     parser.add_argument("--pilot", action="store_true", help="Generate 30-second Beat 1 demo/pilot video and run visual critic evaluation")
     parser.add_argument("--stills-only", action="store_true", help="Render Papertrails representative still frames for fast visual review before full MP4 render")
     parser.add_argument("--upload-youtube", action="store_true", help="Upload final master video as unlisted to YouTube (Human Gate 5)")
@@ -844,6 +883,8 @@ def main():
         preset=args.preset,
         stop_after=args.stop_after,
         max_veo_shots=args.max_veo_shots,
+        max_duration_sec=args.max_duration,
+        burn_subtitles=args.burn_subtitles,
         pilot=args.pilot,
         upload_youtube=args.upload_youtube,
         human_gates=args.human_gates,

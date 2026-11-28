@@ -59,5 +59,19 @@
 
 ---
 
+### [TEST-401] Kiểm thử Toàn Diện Luồng 2.5D Layered Papercut Stop-Motion (Mã FT-401..404)
+- **Mã Feature**: `FT-401`, `FT-402`, `FT-403`, `FT-404`
+- **Test File**: `tests/unit/test_papercut_stopmotion.py`
+- **Lệnh chạy kiểm thử (CLI)**:
+  - Unit Test: `pytest -v tests/unit/test_papercut_stopmotion.py`
+  - Pilot Live 60s: `python -m orchestrator.run_pipeline --run-id KR_EP0011_papercut_pilot60 --preset papercut_stopmotion --max-duration 60 --from s05_director_plan --to s11_qc --auto`
+- **Tiêu chuẩn Gherkin**:
+  - `Given`: Preset `papercut_stopmotion`, transcript Whisper có giới hạn `--max-duration 60`, và các clip video hợp lệ kèm WAV thoại thật.
+  - `When`: Gọi `load_preset("papercut_stopmotion")`, `segment_transcript_into_beats(..., max_duration_sec=60.0)`, `direct_papercut_stopmotion_plan(..., dry_run=True)`, `audit_papercut_plan()`, và `assemble_papercut_stopmotion_video()`.
+  - `Then`: Preset hợp lệ (`beats` tổng `1.0`), kế hoạch không chứa từ khóa khung/bàn/chữ cấm, video hợp nhất đạt `1920x1080`, `30fps`, `loudnorm` `[-17.0, -15.0] LUFS` & `<= -2.0 dBTP`, `chapters.txt` tăng dần bắt đầu `00:00` nằm gọn dưới tổng thời lượng; `PAPERCUT_STOPMOTION_STAGES` có đủ `S07 -> S08 -> S10 -> S11`.
+- **Trạng thái thực tế**: `READY_FOR_VERIFICATION`
+
+---
+
 ### [LEGACY-COMPAT] Bộ Kiểm Thử Tương Thích Ngược (Hermetic `e2e_min` Only)
 - `tests/test_contracts.py`, `tests/test_human_gates.py`, `tests/unit/test_s05_director_plan.py`, `tests/unit/test_s10_render.py`, `tests/test_temporal_motion_gate.py` — giữ nguyên PASS bảo toàn hợp đồng `StageID` và helper xuất khẩu.
