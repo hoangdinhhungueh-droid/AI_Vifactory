@@ -290,13 +290,13 @@ def test_papercut_hg3_thresholds_accept_dramatic_navy_and_reject_dark_cave(tmp_p
 
 
 def test_papercut_assembler_pingpong_avoids_freeze_on_short_clips(tmp_path: Path) -> None:
-    """Extends a 1.5s clip to a 4.5s beat with ping-pong + stop-motion grain and passes Rule 140 motion."""
+    """Extends a 4.0s clip whose final 1.8s is static to a 5.6s beat and passes Rule 140 motion."""
     from app.services.forensic_visual_inspector import ForensicVisualInspector
     from app.services.papercut_assembler import assemble_papercut_stopmotion_video
     from vox.ffmpeg_utils import get_ffmpeg_binary
 
     ffmpeg_bin = get_ffmpeg_binary()
-    short_clip = tmp_path / "short_1500ms.mp4"
+    static_tail_clip = tmp_path / "active_then_static_4000ms.mp4"
     subprocess.run(
         [
             ffmpeg_bin,
@@ -304,21 +304,27 @@ def test_papercut_assembler_pingpong_avoids_freeze_on_short_clips(tmp_path: Path
             "-f",
             "lavfi",
             "-i",
-            "testsrc2=s=1280x720:r=24:d=1.5",
+            "testsrc2=s=1280x720:r=24:d=2.2",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x1e334a:s=1280x720:r=24:d=1.8",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0,format=yuv420p[vout]",
+            "-map",
+            "[vout]",
             "-c:v",
             "libx264",
             "-preset",
             "ultrafast",
-            "-pix_fmt",
-            "yuv420p",
-            str(short_clip),
+            str(static_tail_clip),
         ],
         capture_output=True,
         check=True,
         timeout=30,
     )
 
-    voice_wav = tmp_path / "voice_4500ms.wav"
+    voice_wav = tmp_path / "voice_5600ms.wav"
     subprocess.run(
         [
             ffmpeg_bin,
@@ -326,7 +332,7 @@ def test_papercut_assembler_pingpong_avoids_freeze_on_short_clips(tmp_path: Path
             "-f",
             "lavfi",
             "-i",
-            "sine=frequency=440:sample_rate=48000:duration=4.5",
+            "sine=frequency=440:sample_rate=48000:duration=5.6",
             "-c:a",
             "pcm_s16le",
             str(voice_wav),
@@ -339,24 +345,24 @@ def test_papercut_assembler_pingpong_avoids_freeze_on_short_clips(tmp_path: Path
     final_mp4 = tmp_path / "final_pingpong.mp4"
     chapters_txt = tmp_path / "chapters.txt"
     assemble_papercut_stopmotion_video(
-        clip_paths=[short_clip],
-        scene_durations=[4.5],
+        clip_paths=[static_tail_clip],
+        scene_durations=[5.6],
         voice_path=voice_wav,
         final_output=final_mp4,
         chapters_output=chapters_txt,
-        scenes_meta=[{"scene_id": "SCENE_01", "start": 0.0, "end": 4.5, "headline": "Pingpong Test"}],
+        scenes_meta=[{"scene_id": "SCENE_01", "start": 0.0, "end": 5.6, "headline": "Active Pingpong Test"}],
         vignette_strength=0.60,
         blink_frames=2,
         burn_subtitles=False,
         seed=7,
     )
 
-    # Verify Rule 140 kinematic vitality (zero >1.2s freeze) AND fast seeking near tail (4.2s)
+    # Verify Rule 140 kinematic vitality (PASS with zero >1.2s freeze) AND fast seeking near tail (5.3s)
     motion_report = ForensicVisualInspector.audit_video_motion_energy(final_mp4)
-    assert motion_report.verdict != "FAIL_FROZEN_SLIDESHOW", motion_report.diagnosis
-    tail_frame = tmp_path / "tail_4_2s.jpg"
+    assert motion_report.verdict == "PASS", motion_report.diagnosis
+    tail_frame = tmp_path / "tail_5_3s.jpg"
     subprocess.run(
-        [ffmpeg_bin, "-y", "-ss", "4.2", "-i", str(final_mp4), "-vframes", "1", str(tail_frame)],
+        [ffmpeg_bin, "-y", "-ss", "5.3", "-i", str(final_mp4), "-vframes", "1", str(tail_frame)],
         capture_output=True,
         check=True,
         timeout=15,

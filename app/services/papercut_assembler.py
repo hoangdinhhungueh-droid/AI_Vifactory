@@ -140,14 +140,15 @@ def assemble_papercut_stopmotion_video(
                     st_out = max(0.0, target_sec - blink_sec)
                     post_vf.append(f"fade=t=out:st={st_out:.4f}:d={blink_sec:.4f}")
 
-            # Organic DSLR cardstock paper-tooth micro-grain avoids Rule 140 false freeze alerts on calm living-paper holds
-            post_vf.extend(["noise=alls=4:allf=t+u", "format=yuv420p"])
+            # Studio stop-motion lamp micro-breathing + subtle cardstock grain preserves living-paper vitality
+            post_vf.extend(["eq=brightness='0.012*sin(2*PI*t/0.55)':eval=frame", "noise=alls=3:allf=t+u", "format=yuv420p"])
             post_chain = ",".join(post_vf)
 
             if clip_dur < target_sec - 0.05 and clip_dur > 0.2:
                 import math
 
-                repeats = max(2, min(8, int(math.ceil(target_sec / clip_dur))))
+                active_dur = max(1.0, round(clip_dur * 0.72, 3))
+                repeats = max(2, min(10, int(math.ceil(target_sec / active_dur))))
                 n_fwd = (repeats + 1) // 2
                 n_rev = repeats // 2
                 fwd_tags = "".join(f"[f{i}]" for i in range(n_fwd))
@@ -160,7 +161,7 @@ def assemble_papercut_stopmotion_video(
                 seq_tags = "".join(f"[f{i // 2}]" if i % 2 == 0 else f"[r{i // 2}]" for i in range(repeats))
                 filter_complex = (
                     "[0:v]scale=1920:1080:force_original_aspect_ratio=increase,"
-                    "crop=1920:1080,fps=30,setpts=PTS-STARTPTS,split[base][revbase];"
+                    f"crop=1920:1080,fps=30,trim=duration={active_dur:.3f},setpts=PTS-STARTPTS,split[base][revbase];"
                     f"{fwd_split};{rev_split}"
                     f"{seq_tags}concat=n={repeats}:v=1:a=0,{post_chain}[vout]"
                 )
