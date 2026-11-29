@@ -569,6 +569,10 @@ def run(ctx: RunContext) -> StageArtifact:
             if not is_min_profile and ctx.preset and getattr(ctx.preset, "duration_window_s", None):
                 d_min = ctx.preset.duration_window_s.min
                 d_max = ctx.preset.duration_window_s.max
+                max_cap = getattr(ctx, "max_duration_sec", None)
+                if max_cap and float(max_cap) > 0:
+                    d_min = min(float(d_min), max(10.0, float(max_cap) * 0.5))
+                    d_max = max(float(d_min), float(max_cap) + 5.0)
                 if not (d_min <= v_dur <= d_max):
                     hard_failures.append(f"Video duration {v_dur:.2f}s outside preset window [{d_min}s, {d_max}s]")
         except Exception as _p_err:

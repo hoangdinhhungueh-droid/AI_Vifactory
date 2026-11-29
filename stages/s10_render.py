@@ -887,6 +887,7 @@ def _run_stage_s10_internal(ctx: RunContext, start_ts: float) -> StageArtifact:
                         "scene_id": f"SC_{idx + 1:03d}",
                         "duration_sec": max(0.1, float(ts["end"]) - float(ts["start"])),
                         "render_mode": "papertrails_3d",
+                        "beat": ts.get("beat"),
                         "narration": ts.get("narration", ""),
                         "headline": ts.get("title", ""),
                         "file_path": clips[0].get("file_path", ""),
@@ -915,6 +916,7 @@ def _run_stage_s10_internal(ctx: RunContext, start_ts: float) -> StageArtifact:
                 task_id=ctx.run_id,
                 market=getattr(ctx.manifest, "market", "EN") or "EN",
                 title=render_props.title,
+                total_duration_s=float(audio_duration_sec or 60.0),
                 remotion_props_path=str(props_file),
             )
             if ch_lines:

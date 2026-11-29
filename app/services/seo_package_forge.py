@@ -270,7 +270,9 @@ def _parse_remotion_scene_timestamps(scenes: list[dict[str, Any]], fps: float) -
             sec = int(float(s["start"]))
             dur = int(round((float(s.get("end", s["start"])) - float(s["start"])) * fps))
         else:
-            dur = int(s.get("durationInFrames") or 0)
+            dur = int(s.get("durationInFrames") or s.get("duration_in_frames") or 0)
+            if dur <= 0 and s.get("duration_sec"):
+                dur = int(round(float(s["duration_sec"]) * fps))
             sec = int(current_frame / fps)
 
         if current_beat_key != last_beat_key or idx == 0:
