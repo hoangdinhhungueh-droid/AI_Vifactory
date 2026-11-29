@@ -284,21 +284,46 @@ def _extract_scenes_json(raw_reply: str) -> List[Dict[str, Any]]:
         blocks = re.findall(r"```(?:json)?\s*([\s\S]*?)```", text)
         if blocks:
             text = blocks[0].strip()
-    s_i = text.find("{")
-    e_i = text.rfind("}")
+    cleaned = re.sub(r",\s*([}\]])", r"\1", text)
+    s_i = cleaned.find("{")
+    e_i = cleaned.rfind("}")
     if s_i != -1 and e_i > s_i:
         try:
-            obj = json.loads(text[s_i : e_i + 1])
+            obj = json.loads(cleaned[s_i : e_i + 1])
             if isinstance(obj, dict) and isinstance(obj.get("scenes"), list):
                 return obj["scenes"]
         except json.JSONDecodeError as exc:
             logger.debug("[papercut_director] Scene JSON object parse notice: %s", exc)
-    a_i = text.find("[")
-    b_i = text.rfind("]")
+    a_i = cleaned.find("[")
+    b_i = cleaned.rfind("]")
     if a_i != -1 and b_i > a_i:
-        arr = json.loads(text[a_i : b_i + 1])
-        if isinstance(arr, list):
-            return arr
+        try:
+            arr = json.loads(cleaned[a_i : b_i + 1])
+            if isinstance(arr, list):
+                return arr
+        except json.JSONDecodeError as exc:
+            logger.debug("[papercut_director] Scene JSON array parse notice: %s", exc)
+
+    # Incremental object-level recovery when LLM response has minor syntax glitches or truncation
+    if a_i != -1:
+        decoder = json.JSONDecoder()
+        recovered: List[Dict[str, Any]] = []
+        pos = a_i + 1
+        while pos < len(cleaned):
+            nxt = cleaned.find("{", pos)
+            if nxt == -1:
+                break
+            try:
+                item, end_pos = decoder.raw_decode(cleaned, nxt)
+                if isinstance(item, dict) and ("image_prompt" in item or "hero_object" in item):
+                    recovered.append(item)
+                pos = end_pos
+            except json.JSONDecodeError:
+                pos = nxt + 1
+        if recovered:
+            logger.warning("[papercut_director] Recovered %d scene objects from imperfect JSON", len(recovered))
+            return recovered
+
     raise ValueError("Failed parsing JSON scenes array from ModelGateway papercut director response")
 
 
@@ -433,35 +458,44 @@ def direct_papercut_stopmotion_plan(
         if isinstance(c, dict)
     ]
 
-    raw_items: List[Dict[str, Any]] = []
+    raw_by_idx: Dict[int, Dict[str, Any]] = {}
     if not dry_run:
         from app.services.model_gateway import get_global_gateway
 
-        user_payload = {
-            "market": market,
-            "episode_title": title or run_id,
-            "beat_count": len(beats),
-            "beats": [
-                {
-                    "idx": b["idx"],
-                    "scene_id": b["scene_id"],
-                    "duration_sec": b["duration_sec"],
-                    "narration": b["narration"],
-                }
-                for b in beats
-            ],
-            "factual_context": claims_summary,
-        }
         gw = get_global_gateway()
-        raw_reply = gw.call_llm(
-            prompt=json.dumps(user_payload, ensure_ascii=False, indent=2),
-            system_prompt=image_spec,
-            max_tokens=7200,
-            temperature=0.45,
-            timeout=120.0,
-            fallback="gpt-6.1-sol",
-        )
-        raw_items = _extract_scenes_json(raw_reply)
+        chunk_size = 8
+        for start_i in range(0, len(beats), chunk_size):
+            batch = beats[start_i : start_i + chunk_size]
+            user_payload = {
+                "market": market,
+                "episode_title": title or run_id,
+                "total_episode_beats": len(beats),
+                "batch_range": f"{start_i}..{start_i + len(batch) - 1}",
+                "beats": [
+                    {
+                        "idx": b["idx"],
+                        "scene_id": b["scene_id"],
+                        "duration_sec": b["duration_sec"],
+                        "narration": b["narration"],
+                    }
+                    for b in batch
+                ],
+                "factual_context": claims_summary,
+            }
+            raw_reply = gw.call_llm(
+                prompt=json.dumps(user_payload, ensure_ascii=False, indent=2),
+                system_prompt=image_spec,
+                max_tokens=4800,
+                temperature=0.4,
+                timeout=120.0,
+                fallback="gpt-6.1-sol",
+            )
+            batch_items = _extract_scenes_json(raw_reply)
+            for pos_i, item in enumerate(batch_items):
+                if not isinstance(item, dict):
+                    continue
+                target_idx = int(item.get("idx")) if isinstance(item.get("idx"), int) else (start_i + pos_i)
+                raw_by_idx[target_idx] = item
 
     directed_scenes: List[Dict[str, Any]] = []
     used_heroes: set[str] = set()
@@ -471,7 +505,7 @@ def direct_papercut_stopmotion_plan(
     last_stamp_idx = -3
 
     for idx, beat in enumerate(beats):
-        llm_sc = raw_items[idx] if idx < len(raw_items) and isinstance(raw_items[idx], dict) else {}
+        llm_sc = raw_by_idx.get(idx) or {}
         fallback_sc = _synthesize_deterministic_scene_spec(idx, beat)
 
         hero = str(llm_sc.get("hero_object") or fallback_sc["hero_object"]).strip()
