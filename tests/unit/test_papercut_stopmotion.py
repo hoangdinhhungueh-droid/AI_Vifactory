@@ -98,25 +98,25 @@ def test_papercut_orchestrator_wiring_and_run_context(tmp_path: Path) -> None:
 
 
 def test_segment_transcript_into_beats_honors_max_duration() -> None:
-    """Segments Whisper transcript 1 sentence = 1 beat and enforces --max-duration pilot cap."""
+    """Segments Whisper transcript into forward-only <=3.95s beats and honors --max-duration."""
     from app.services.papercut_director import segment_transcript_into_beats
 
     segs = _sample_whisper_segments(total_sec=90.0)
     beats = segment_transcript_into_beats(segs, max_duration_sec=60.0)
 
-    assert len(beats) >= 10
+    assert len(beats) >= 13
     assert beats[0]["start"] == 0.0
     assert beats[-1]["end"] <= 64.0
     for idx, beat in enumerate(beats):
         assert beat["idx"] == idx
         assert beat["scene_id"] == f"SCENE_{idx + 1:02d}"
-        assert beat["duration_sec"] > 0.5
+        assert 0.5 < beat["duration_sec"] <= 4.3
         if idx > 0:
             assert beat["start"] >= beats[idx - 1]["end"] - 0.05
 
 
 def test_direct_papercut_plan_dry_run_and_fail_closed_audit(tmp_path: Path) -> None:
-    """Verifies dry_run plan outputs clean prompts and audit_papercut_plan rejects desk/text clutter."""
+    """Verifies V2 nested mechanics, peak stat callouts, transitions, and fail-closed desk/text audit."""
     from app.services.papercut_director import (
         audit_papercut_plan,
         direct_papercut_stopmotion_plan,
@@ -137,8 +137,14 @@ def test_direct_papercut_plan_dry_run_and_fail_closed_audit(tmp_path: Path) -> N
         max_duration_sec=60.0,
         dry_run=True,
     )
+    assert plan["schema_version"] == "papercut_stopmotion.v2"
+    assert plan["stopmotion_fps"] == 12
     assert plan["audit"]["passed"] is True
-    assert plan["total_scenes"] == len(plan["scenes"]) >= 10
+    assert plan["total_scenes"] == len(plan["scenes"]) >= 12
+    stamped = [sc for sc in plan["scenes"] if sc.get("stat_callout")]
+    assert 1 <= len(stamped) <= max(2, int(round(len(plan["scenes"]) * 0.35)))
+    mechs = [sc.get("mechanism_family") for sc in plan["scenes"]]
+    assert all(mechs) and all(a != b for a, b in zip(mechs, mechs[1:]))
 
     written = write_papercut_outputs(tmp_path, plan)
     for key in ("papercut_plan", "bulk_image_prompts", "flow_video_manifest", "director_plan"):
@@ -157,7 +163,7 @@ def test_direct_papercut_plan_dry_run_and_fail_closed_audit(tmp_path: Path) -> N
 
 
 def test_papercut_assembler_renders_1080p_ebur128_and_bounded_chapters(tmp_path: Path) -> None:
-    """Runs real FFmpeg assembly of 3 clips + WAV voice and validates 1080p, LUFS, and chapters."""
+    """Runs V2 forward-only 12fps assembly with wipes, stat stamp, doc bed, Foley, and R128."""
     from app.services.papercut_assembler import assemble_papercut_stopmotion_video
     from vox.ffmpeg_utils import get_ffmpeg_binary
     from vox.qa.gates import measure_ebur128_loudness, probe_media_file
@@ -212,9 +218,9 @@ def test_papercut_assembler_renders_1080p_ebur128_and_bounded_chapters(tmp_path:
     final_mp4 = tmp_path / "final.mp4"
     chapters_txt = tmp_path / "chapters.txt"
     scenes_meta = [
-        {"scene_id": "SCENE_01", "start": 0.0, "end": 2.0, "headline": "Opening Vault", "blink_transition": False},
-        {"scene_id": "SCENE_02", "start": 2.0, "end": 4.0, "headline": "Redacted Ledger", "blink_transition": True},
-        {"scene_id": "SCENE_03", "start": 4.0, "end": 6.0, "headline": "Systemic Crack", "blink_transition": False},
+        {"scene_id": "SCENE_01", "start": 0.0, "end": 2.0, "headline": "Opening Vault", "transition_type": "blink_cut", "stat_callout": "10조원"},
+        {"scene_id": "SCENE_02", "start": 2.0, "end": 4.0, "headline": "Redacted Ledger", "transition_type": "whip_left", "stat_callout": None},
+        {"scene_id": "SCENE_03", "start": 4.0, "end": 6.0, "headline": "Systemic Crack", "transition_type": "paper_flash", "stat_callout": None},
     ]
 
     result = assemble_papercut_stopmotion_video(
@@ -224,14 +230,18 @@ def test_papercut_assembler_renders_1080p_ebur128_and_bounded_chapters(tmp_path:
         final_output=final_mp4,
         chapters_output=chapters_txt,
         scenes_meta=scenes_meta,
-        vignette_strength=0.60,
+        vignette_strength=0.58,
         blink_frames=2,
         burn_subtitles=False,
         seed=42,
+        stopmotion_fps=12,
+        enable_stat_stamps=True,
     )
 
     assert final_mp4.exists() and final_mp4.stat().st_size > 10000
     assert result["duration_in_frames"] > 0
+    assert result["stopmotion_fps"] == 12
+    assert result["foley_cue_count"] >= 4
     assert len(result["chapters"]) >= 1
 
     probe = probe_media_file(final_mp4)

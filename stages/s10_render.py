@@ -480,12 +480,14 @@ def _validate_and_assemble_video(
             final_output=final_mp4,
             chapters_output=ctx.paths.final_render_dir / "chapters.txt",
             scenes_meta=pc_scenes,
-            vignette_strength=float(pc_doc.get("vignette_strength", 0.60)),
+            vignette_strength=float(pc_doc.get("vignette_strength", 0.58)),
             blink_frames=int(pc_doc.get("blink_transition_frames", 2)),
             bgm_db=float(pc_doc.get("bgm_db", -22.0)),
             burn_subtitles=bool(getattr(ctx, "burn_subtitles", False)),
             ass_subtitles=ass_file,
             seed=int(pc_doc.get("seed", 42)),
+            stopmotion_fps=int(pc_doc.get("stopmotion_fps", 12)),
+            enable_stat_stamps=bool(pc_doc.get("enable_stat_stamps", True)),
         )
         return
 

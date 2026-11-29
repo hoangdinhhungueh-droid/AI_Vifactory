@@ -1,46 +1,42 @@
 name: papercut_stopmotion
-engine: papercut_stopmotion
-aspect_ratio: "16:9"
-market: "EN"
+description: "2.5D Nested Exploded Papercut Stop-Motion Track (12fps On-Twos, Forward-Only Flow I2V, Whip/Tear Cuts, Stat Stamps, Multi-Hit Foley)"
+visual_style: papercut_stopmotion
+aspect: "16:9"
 resolution:
   width: 1920
   height: 1080
-fps: 30
-burn_subtitles: false
-vignette_strength: 0.60
-blink_transition_frames: 2
-bgm_db: -22.0
-beat_duration_min_s: 2.8
-beat_duration_max_s: 5.5
-max_supporting_objects: 3
 duration_window_s:
   min: 45
-  max: 300
   target: 180
+  max: 300
 narration:
-  wpm_estimate: 135
+  wpm_estimate: 145
   word_budget:
-    min: 120
-    max: 520
-    target: 360
+    min: 95
+    max: 760
 beats:
-  - id: B1_hook
-    share: 0.20
-    intent: "Sculptural cardstock hook establishing crisis or puzzle immediately"
-  - id: B2_setup
-    share: 0.20
-    intent: "Institutional players, facilities, and baseline mechanism in layered paper"
-  - id: B3_scheme
-    share: 0.25
-    intent: "Step-by-step transmission mechanism in 2.5D layered cardstock metaphors"
-  - id: B4_crack
-    share: 0.20
-    intent: "Pressure point, audit trigger, or structural fracture in layered diorama"
-  - id: B5_aftermath
+  - id: cold_strike
     share: 0.15
-    intent: "Consequence, unresolved burden, and closing living paper poster"
-visual:
-  forbid_photoreal_real_persons: true
-tts:
-  voice: "en-US-ChristopherNeural"
-  rate: "+0%"
+    intent: "Exploded catalyst diorama revealing hidden systemic trap cleanly"
+  - id: false_narrative
+    share: 0.20
+    intent: "Unfolding nested paper illusion vs brittle supporting structure"
+  - id: paper_trail
+    share: 0.30
+    intent: "Red-thread & nested gear dissection of causal evidence"
+  - id: smoking_gun
+    share: 0.20
+    intent: "Caliper collapse & cascading inner fallout revelation"
+  - id: modern_mirror
+    share: 0.15
+    intent: "Exposed cross-section aftermath & clean editorial closure"
+image_model: nano_banana_2
+video_model: omni
+stopmotion_fps: 12
+enable_stat_stamps: true
+burn_subtitles: false
+vignette_strength: 0.58
+blink_transition_frames: 2
+bgm_db: -22.0
+target_lufs: -16.0
+target_tp_dbtp: -2.0

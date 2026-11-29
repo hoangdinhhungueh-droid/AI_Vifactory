@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""app/services/papercut_assembler.py — Hh0zvOU1eeE Stop-Motion Diorama FFmpeg Assembler.
+"""app/services/papercut_assembler.py — V2 Nested Stop-Motion Diorama FFmpeg Assembler.
 
-Assembles generated 16:9 Google Flow I2V diorama clips trimmed crisply to measured
-sentence/beat boundaries with selective Blink transitions, 60% film Vignette,
-ducked warm documentary ambient/BGM bed, subtle paper ASMR rustle cues, and
-strict post-AAC EBU R128 broadcast compliance (-16.0 LUFS, <= -2.0 dBTP).
+Assembles generated 16:9 Google Flow I2V diorama clips forward-only (zero rewind)
+with authentic 12fps on-twos stop-motion cadence, directional torn-paper wipe
+cuts, grounded PIL Stat Stamp overlays on peak beats, 58% film vignette,
+3-hit procedural paper/mechanical Foley cues, documentary pulse bed, and strict
+post-AAC EBU R128 broadcast compliance (-16.0 LUFS, <= -2.0 dBTP).
 """
 
 from __future__ import annotations
 
 import logging
+import math
+import random
+import struct
 import subprocess
+import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -40,8 +45,9 @@ def _build_ground_truth_chapters(
     if not scenes_meta or total_dur <= 1.0:
         return ["00:00 - Intro"]
 
-    # Sample up to 5 evenly spaced chapter anchors respecting >= 10s spacing
-    anchors: List[tuple[float, str]] = [(0.0, str(scenes_meta[0].get("headline") or scenes_meta[0].get("hero_object") or "Intro"))]
+    anchors: List[tuple[float, str]] = [
+        (0.0, str(scenes_meta[0].get("headline") or scenes_meta[0].get("hero_object") or "Intro"))
+    ]
     last_t = 0.0
     step = max(1, len(scenes_meta) // 4)
     for idx in range(step, len(scenes_meta), step):
@@ -68,6 +74,126 @@ def _build_ground_truth_chapters(
     return lines
 
 
+def _load_bold_font(size: int) -> Any:
+    from PIL import ImageFont
+
+    candidates = [
+        r"C:\Windows\Fonts\malgunbd.ttf",
+        r"C:\Windows\Fonts\arialbd.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansKR-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    for fp in candidates:
+        if Path(fp).exists():
+            try:
+                return ImageFont.truetype(fp, size=size)
+            except OSError as exc:
+                logger.debug("[papercut_assembler] Font load skip '%s': %s", fp, exc)
+    return ImageFont.load_default()
+
+
+def _render_torn_wipe_strip_png(out_png: Path, width: int = 380, height: int = 1080, seed: int = 42) -> Path:
+    """Renders a vertical torn-edge kraft cardstock strip used for tactile whip-cut transitions."""
+    from PIL import Image, ImageDraw
+
+    rng = random.Random(seed)
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+
+    poly: List[tuple[int, int]] = []
+    steps = 48
+    for i in range(steps + 1):
+        y = int(round((i / steps) * height))
+        x_left = int(28 + rng.randint(-18, 18))
+        poly.append((x_left, y))
+    for i in range(steps, -1, -1):
+        y = int(round((i / steps) * height))
+        x_right = int(width - 28 + rng.randint(-18, 18))
+        poly.append((x_right, y))
+
+    draw.polygon(poly, fill=(238, 226, 200, 245))
+    # Subtle dark torn shadow rim
+    draw.line(poly[: steps + 1], fill=(55, 42, 30, 185), width=6)
+    draw.line(poly[steps + 1 :], fill=(55, 42, 30, 185), width=6)
+    canvas.save(str(out_png), format="PNG")
+    return out_png
+
+
+def _render_stat_stamp_png(stat_text: str, out_png: Path, seed: int = 42) -> Path:
+    """Renders a grounded kraft/crimson papercut Stat Stamp badge for peak beats."""
+    from PIL import Image, ImageDraw
+
+    rng = random.Random(seed + len(stat_text))
+    w, h = 440, 180
+    card = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(card)
+
+    # Drop shadow
+    draw.rounded_rectangle([(26, 30), (w - 18, h - 18)], radius=10, fill=(14, 16, 22, 135))
+    # Warm textured cream/kraft paper badge
+    draw.rounded_rectangle([(18, 20), (w - 26, h - 26)], radius=8, fill=(244, 236, 218, 248), outline=(172, 46, 36, 255), width=6)
+    draw.rounded_rectangle([(28, 30), (w - 36, h - 36)], radius=4, outline=(172, 46, 36, 175), width=2)
+
+    # Tiny crimson tack circle at top-center
+    draw.ellipse([(w // 2 - 12, 10), (w // 2 + 12, 34)], fill=(176, 42, 34, 255), outline=(244, 236, 218, 255), width=2)
+
+    font = _load_bold_font(62 if len(stat_text) <= 6 else 48)
+    bbox = draw.textbbox((0, 0), stat_text, font=font)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+    tx = (w - 8 - tw) // 2
+    ty = 26 + ((h - 56 - th) // 2) - bbox[1]
+    draw.text((tx, ty), stat_text, font=font, fill=(166, 36, 28, 255))
+
+    angle = rng.uniform(-2.6, 2.2)
+    rotated = card.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+    rotated.save(str(out_png), format="PNG")
+    return out_png
+
+
+def _synthesize_doc_pulse_bed_wav(out_wav: Path, duration_sec: float, seed: int = 42) -> Path:
+    """Synthesizes a warm low-pass documentary pulse & tactile paper-tick bed cleanly."""
+    sample_rate = 48000
+    n_samples = max(1, int(round(duration_sec * sample_rate)))
+    rng = random.Random(seed)
+
+    beat_period_s = 0.50  # 120 BPM editorial pulse
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+
+        chunk_frames = 4096
+        for start_i in range(0, n_samples, chunk_frames):
+            end_i = min(n_samples, start_i + chunk_frames)
+            buf = bytearray()
+            for idx in range(start_i, end_i):
+                t = idx / float(sample_rate)
+                # Warm sub-harmonic documentary drone (A1 + E2 + gentle fifth breathing)
+                env_pad = 0.72 + 0.28 * math.sin(2.0 * math.pi * t / 4.0)
+                drone = (
+                    0.38 * math.sin(2.0 * math.pi * 55.0 * t)
+                    + 0.22 * math.sin(2.0 * math.pi * 82.41 * t)
+                    + 0.14 * math.sin(2.0 * math.pi * 110.0 * t)
+                ) * env_pad
+
+                # Subtle tactile stop-motion tick every 0.5s
+                phase_s = t % beat_period_s
+                tick = 0.0
+                if phase_s < 0.045:
+                    decay = math.exp(-phase_s / 0.011)
+                    beat_num = int(t / beat_period_s)
+                    freq = 135.0 if beat_num % 4 == 0 else 190.0
+                    tick = 0.34 * decay * math.sin(2.0 * math.pi * freq * phase_s)
+                    tick += 0.08 * decay * rng.uniform(-1.0, 1.0)
+
+                val = max(-0.95, min(0.95, (drone + tick) * 0.45))
+                buf.extend(struct.pack("<h", int(val * 32767.0)))
+            wf.writeframes(bytes(buf))
+    return out_wav
+
+
 def assemble_papercut_stopmotion_video(
     clip_paths: List[Path],
     scene_durations: List[float],
@@ -75,15 +201,17 @@ def assemble_papercut_stopmotion_video(
     final_output: Path,
     chapters_output: Path,
     scenes_meta: Optional[List[Dict[str, Any]]] = None,
-    vignette_strength: float = 0.60,
+    vignette_strength: float = 0.58,
     blink_frames: int = 2,
     bgm_path: Optional[Path] = None,
     bgm_db: float = -22.0,
     burn_subtitles: bool = False,
     ass_subtitles: Optional[Path] = None,
     seed: int = 42,
+    stopmotion_fps: int = 12,
+    enable_stat_stamps: bool = True,
 ) -> Dict[str, Any]:
-    """Assembles trimmed 1080p papercut clips with Blink cuts, 60% vignette, and broadcast audio."""
+    """Assembles forward-only 12fps 1080p papercut beats with stamps, wipes, and broadcast audio."""
     from vox.ffmpeg_utils import (
         _encode_normalized_aac,
         build_procedural_foley_inputs_and_filter,
@@ -109,10 +237,13 @@ def assemble_papercut_stopmotion_video(
     temp_files: List[Path] = []
 
     fps = 30.0
-    blink_sec = round(max(0, blink_frames) / fps, 4)
-    # Vignette angle tuned for ~60% edge shading while preserving bright subject center
+    sm_fps = max(8, min(24, int(stopmotion_fps)))
+    blink_sec = round(max(1, blink_frames) / fps, 4)
     vig_clamped = max(0.0, min(1.0, float(vignette_strength)))
     vig_filter = f"vignette=angle=PI/{(5.4 - 1.3 * vig_clamped):.2f}:eval=init" if vig_clamped > 0.05 else ""
+
+    wipe_strip_png = _render_torn_wipe_strip_png(work_dir / "wipe_strip.png", seed=seed)
+    temp_files.append(wipe_strip_png)
 
     normalized_clips: List[Path] = []
     cum_start = 0.0
@@ -125,93 +256,132 @@ def assemble_papercut_stopmotion_video(
             seg_mp4 = work_dir / f"beat_{idx:03d}.mp4"
             temp_files.append(seg_mp4)
 
-            post_vf = [
-                f"trim=duration={target_sec:.3f}",
-                "setpts=PTS-STARTPTS",
+            sc_meta = (scenes_meta[idx] if scenes_meta and idx < len(scenes_meta) else {}) or {}
+            trans_type = str(sc_meta.get("transition_type") or ("whip_left" if idx % 3 == 1 else ("paper_flash" if idx % 3 == 2 else "blink_cut")))
+            stat_callout = str(sc_meta.get("stat_callout") or "").strip() if enable_stat_stamps else ""
+
+            # Strictly forward-only time scaling (NEVER ping-pong rewind!) + 12fps on-twos cadence
+            pts_scale = 1.0
+            if clip_dur < target_sec - 0.03 and clip_dur > 0.2:
+                pts_scale = min(1.38, target_sec / clip_dur)
+
+            src_steps: List[str] = [
+                "scale=1920:1080:force_original_aspect_ratio=increase",
+                "crop=1920:1080",
+                "unsharp=3:3:0.35:3:3:0.0",
             ]
-            if vig_filter:
-                post_vf.append(vig_filter)
+            if pts_scale > 1.01:
+                src_steps.append(f"setpts={pts_scale:.4f}*PTS")
 
-            # Selective Blink transition at beat switches (~every 2nd scene) mimicking stop-motion frame snap
-            if blink_sec > 0.0 and target_sec > 0.8:
-                if idx > 0 and idx % 2 == 1:
-                    post_vf.append(f"fade=t=in:st=0:d={blink_sec:.4f}")
-                if idx < len(clip_paths) - 1 and idx % 2 == 0:
-                    st_out = max(0.0, target_sec - blink_sec)
-                    post_vf.append(f"fade=t=out:st={st_out:.4f}:d={blink_sec:.4f}")
-
-            # Studio stop-motion lamp micro-breathing + subtle cardstock grain preserves living-paper vitality
-            post_vf.extend(["eq=brightness='0.012*sin(2*PI*t/0.55)':eval=frame", "noise=alls=3:allf=t+u", "format=yuv420p"])
-            post_chain = ",".join(post_vf)
-
-            if clip_dur < target_sec - 0.05 and clip_dur > 0.2:
-                import math
-
-                active_dur = max(1.0, round(clip_dur * 0.72, 3))
-                repeats = max(2, min(10, int(math.ceil(target_sec / active_dur))))
-                n_fwd = (repeats + 1) // 2
-                n_rev = repeats // 2
-                fwd_tags = "".join(f"[f{i}]" for i in range(n_fwd))
-                rev_tags = "".join(f"[r{i}]" for i in range(n_rev))
-                fwd_split = "[base]setpts=PTS-STARTPTS[f0]" if n_fwd == 1 else f"[base]split={n_fwd}{fwd_tags}"
-                if n_rev == 1:
-                    rev_split = "[revbase]reverse,setpts=PTS-STARTPTS[r0];"
-                else:
-                    rev_split = f"[revbase]reverse,setpts=PTS-STARTPTS,split={n_rev}{rev_tags};"
-                seq_tags = "".join(f"[f{i // 2}]" if i % 2 == 0 else f"[r{i // 2}]" for i in range(repeats))
-                filter_complex = (
-                    "[0:v]scale=1920:1080:force_original_aspect_ratio=increase,"
-                    f"crop=1920:1080,fps=30,trim=duration={active_dur:.3f},setpts=PTS-STARTPTS,split[base][revbase];"
-                    f"{fwd_split};{rev_split}"
-                    f"{seq_tags}concat=n={repeats}:v=1:a=0,{post_chain}[vout]"
+            effective_dur = clip_dur * pts_scale
+            if effective_dur < target_sec - 0.03:
+                # Forward-only loop extension (zero reverse rewind!)
+                repeats = max(2, min(6, int(math.ceil(target_sec / max(0.5, effective_dur)))))
+                split_tags = "".join(f"[fw{k}]" for k in range(repeats))
+                prep_chain = (
+                    f"[0:v]{','.join(src_steps)},fps={sm_fps},setpts=PTS-STARTPTS,split={repeats}{split_tags};"
+                    f"{split_tags}concat=n={repeats}:v=1:a=0,fps=30,trim=duration={target_sec:.3f},setpts=PTS-STARTPTS[base]"
                 )
-                cmd_seg = [
-                    ffmpeg_bin, "-y",
-                    "-i", str(clip),
-                    "-filter_complex", filter_complex,
-                    "-map", "[vout]",
-                    "-t", f"{target_sec:.3f}",
-                    "-an",
-                    "-c:v", "libx264",
-                    "-preset", "veryfast",
-                    "-crf", "19",
-                    "-g", "30",
-                    "-keyint_min", "30",
-                    "-video_track_timescale", "30000",
-                    "-r", "30",
-                    str(seg_mp4),
-                ]
             else:
-                vf_str = (
-                    "scale=1920:1080:force_original_aspect_ratio=increase,"
-                    f"crop=1920:1080,fps=30,{post_chain}"
+                src_steps.extend([f"fps={sm_fps}", "fps=30", f"trim=duration={target_sec:.3f}", "setpts=PTS-STARTPTS"])
+                prep_chain = f"[0:v]{','.join(src_steps)}[base]"
+
+            post_steps: List[str] = []
+            if vig_filter:
+                post_steps.append(vig_filter)
+            # Studio lamp micro-breath + cardstock tooth (prevents false freeze alarms without blurring static beauty)
+            post_steps.append("eq=brightness='0.012*sin(2*PI*t/0.55)':eval=frame")
+            post_steps.append("noise=alls=3:allf=t+u")
+
+            if idx > 0 and target_sec > 0.8:
+                if trans_type == "paper_flash":
+                    post_steps.append("eq=brightness='if(lt(t,0.067),0.22,0)':eval=frame")
+                elif trans_type == "blink_cut":
+                    post_steps.append(f"fade=t=in:st=0:d={blink_sec:.4f}")
+
+            cmd_inputs = ["-i", str(clip)]
+            cur_label = "[base]"
+            extra_chains: List[str] = []
+
+            if post_steps:
+                extra_chains.append(f"{cur_label}{','.join(post_steps)}[graded]")
+                cur_label = "[graded]"
+
+            # Directional torn-kraft wipe strip across cut on whip transitions (zero duration drift!)
+            next_in_idx = 1
+            if idx > 0 and trans_type in ("whip_left", "whip_right") and target_sec > 0.6:
+                wipe_idx = next_in_idx
+                next_in_idx += 1
+                cmd_inputs.extend(["-loop", "1", "-t", f"{target_sec:.3f}", "-i", str(wipe_strip_png)])
+                if trans_type == "whip_left":
+                    x_expr = "if(lt(t,0.14),-380+(2300*(t/0.14)),2020)"
+                else:
+                    x_expr = "if(lt(t,0.14),1920-(2300*(t/0.14)),-480)"
+                extra_chains.append(f"{cur_label}[{wipe_idx}:v]overlay=x='{x_expr}':y=0:shortest=1[wiped]")
+                cur_label = "[wiped]"
+
+            # Grounded Stat Stamp badge on peak beats (~20-30% of scenes)
+            if stat_callout and target_sec >= 1.2:
+                stamp_png = _render_stat_stamp_png(stat_callout, work_dir / f"stamp_{idx:03d}.png", seed=seed + idx)
+                temp_files.append(stamp_png)
+                st_idx = next_in_idx
+                next_in_idx += 1
+                cmd_inputs.extend(["-loop", "1", "-t", f"{target_sec:.3f}", "-i", str(stamp_png)])
+                st_enter = min(0.55, target_sec * 0.25)
+                st_exit = max(st_enter + 0.5, target_sec - 0.08)
+                x_pos = "W-w-88" if idx % 2 == 0 else "88"
+                extra_chains.append(
+                    f"{cur_label}[{st_idx}:v]overlay=x={x_pos}:y=84:enable='between(t,{st_enter:.3f},{st_exit:.3f})':shortest=1[stamped]"
                 )
-                cmd_seg = [
-                    ffmpeg_bin, "-y",
-                    "-i", str(clip),
-                    "-vf", vf_str,
-                    "-t", f"{target_sec:.3f}",
-                    "-an",
-                    "-c:v", "libx264",
-                    "-preset", "veryfast",
-                    "-crf", "19",
-                    "-g", "30",
-                    "-keyint_min", "30",
-                    "-video_track_timescale", "30000",
-                    "-r", "30",
-                    str(seg_mp4),
-                ]
+                cur_label = "[stamped]"
+
+            extra_chains.append(f"{cur_label}format=yuv420p[vout]")
+            full_fc = prep_chain + ";" + ";".join(extra_chains)
+
+            cmd_seg = [
+                ffmpeg_bin, "-y",
+                *cmd_inputs,
+                "-filter_complex", full_fc,
+                "-map", "[vout]",
+                "-t", f"{target_sec:.3f}",
+                "-an",
+                "-c:v", "libx264",
+                "-preset", "veryfast",
+                "-crf", "19",
+                "-g", "30",
+                "-keyint_min", "30",
+                "-video_track_timescale", "30000",
+                "-r", "30",
+                str(seg_mp4),
+            ]
             subprocess.run(cmd_seg, capture_output=True, check=True, timeout=240)
             normalized_clips.append(seg_mp4)
 
-            if idx > 0:
+            # 3-hit tactile Foley schedule per beat (entry whoosh/paper + mid dissection snap + optional stamp thud)
+            foley_cues.append({
+                "scene_id": f"SCENE_{idx + 1:02d}",
+                "cue_idx": len(foley_cues),
+                "prop": "paper",
+                "sfx_kind": "loupe_whoosh" if trans_type in ("whip_left", "whip_right") else "paper_fold",
+                "time_sec": round(cum_start + 0.03, 3),
+            })
+            if target_sec >= 1.6:
                 foley_cues.append({
                     "scene_id": f"SCENE_{idx + 1:02d}",
-                    "cue_idx": idx,
-                    "prop": "ledger",
-                    "sfx_kind": "loupe_whoosh" if idx % 2 == 0 else "caliper_click",
-                    "time_sec": round(cum_start, 3),
+                    "cue_idx": len(foley_cues),
+                    "prop": "caliper",
+                    "sfx_kind": "caliper_click" if idx % 2 == 0 else "paper_fold",
+                    "time_sec": round(cum_start + min(1.25, target_sec * 0.44), 3),
                 })
+            if stat_callout and target_sec >= 1.2:
+                foley_cues.append({
+                    "scene_id": f"SCENE_{idx + 1:02d}",
+                    "cue_idx": len(foley_cues),
+                    "prop": "stamp",
+                    "sfx_kind": "stamp_thud",
+                    "time_sec": round(cum_start + min(0.55, target_sec * 0.25), 3),
+                })
+
             cum_start += target_sec
 
         total_dur = round(sum(max(0.5, float(d)) for d in scene_durations), 3)
@@ -257,7 +427,7 @@ def assemble_papercut_stopmotion_video(
             )
             master_vid = sub_vid
 
-        # Build trimmed voiceover + optional BGM/roomtone + subtle ASMR paper rustle cues -> normalized AAC
+        # Build trimmed voiceover + procedural BGM pulse bed + multi-hit paper Foley cues -> normalized AAC
         voice_trim = work_dir / "voice_trim.wav"
         mix_wav = work_dir / "mix_raw.wav"
         norm_m4a = work_dir / "audio_master.m4a"
@@ -276,35 +446,34 @@ def assemble_papercut_stopmotion_video(
             capture_output=True, check=True, timeout=120,
         )
 
+        effective_bgm = Path(bgm_path) if (bgm_path and Path(bgm_path).exists()) else None
+        if effective_bgm is None:
+            synth_bed = _synthesize_doc_pulse_bed_wav(work_dir / "doc_pulse_bed.wav", total_dur + 0.5, seed=seed)
+            temp_files.append(synth_bed)
+            effective_bgm = synth_bed
+
         ff_inputs, foley_graph = build_procedural_foley_inputs_and_filter(
             foley_cues=foley_cues,
             duration_sec=total_dur,
             seed=seed,
             voice_input_idx=0,
         )
-        if bgm_path and Path(bgm_path).exists():
-            bgm_gain = round(10.0 ** (float(bgm_db) / 20.0), 4)
-            bgm_idx = 1 + (len(ff_inputs) // 4)
-            full_inputs = ["-i", str(voice_trim), *ff_inputs, "-stream_loop", "-1", "-i", str(bgm_path)]
-            if foley_graph:
-                base_graph = foley_graph.replace("[aout]", "[vfx]")
-                full_graph = (
-                    f"{base_graph};[{bgm_idx}:a]aresample=48000,aformat=channel_layouts=mono,"
-                    f"volume={bgm_gain},atrim=0:{total_dur:.3f}[bgm];"
-                    f"[vfx][bgm]amix=inputs=2:normalize=0:duration=first[aout]"
-                )
-            else:
-                full_graph = (
-                    f"[0:a]aresample=48000[v0];[{bgm_idx}:a]aresample=48000,"
-                    f"volume={bgm_gain},atrim=0:{total_dur:.3f}[bgm];"
-                    f"[v0][bgm]amix=inputs=2:normalize=0:duration=first[aout]"
-                )
+        bgm_gain = round(10.0 ** (float(bgm_db) / 20.0), 4)
+        bgm_idx = 1 + (len(ff_inputs) // 4)
+        full_inputs = ["-i", str(voice_trim), *ff_inputs, "-stream_loop", "-1", "-i", str(effective_bgm)]
+        if foley_graph:
+            base_graph = foley_graph.replace("[aout]", "[vfx]")
+            full_graph = (
+                f"{base_graph};[{bgm_idx}:a]aresample=48000,aformat=channel_layouts=mono,"
+                f"volume={bgm_gain},atrim=0:{total_dur:.3f}[bgm];"
+                f"[vfx][bgm]amix=inputs=2:normalize=0:duration=first[aout]"
+            )
         else:
-            full_inputs = ["-i", str(voice_trim), *ff_inputs]
-            if foley_graph:
-                full_graph = foley_graph
-            else:
-                full_graph = "[0:a]aresample=48000[aout]"
+            full_graph = (
+                f"[0:a]aresample=48000[v0];[{bgm_idx}:a]aresample=48000,"
+                f"volume={bgm_gain},atrim=0:{total_dur:.3f}[bgm];"
+                f"[v0][bgm]amix=inputs=2:normalize=0:duration=first[aout]"
+            )
 
         subprocess.run(
             [
@@ -349,6 +518,8 @@ def assemble_papercut_stopmotion_video(
             "duration_sec": total_dur,
             "duration_in_frames": int(round(total_dur * fps)),
             "fps": fps,
+            "stopmotion_fps": sm_fps,
+            "foley_cue_count": len(foley_cues),
             "size_bytes": final_output.stat().st_size,
             "loudness": measured,
             "chapters": chapters,

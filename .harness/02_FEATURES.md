@@ -56,13 +56,13 @@
 
 ---
 
-### [FT-401] 2.5D Layered Papercut Stop-Motion Director (`papercut_stopmotion` Track)
+### [FT-401] 2.5D Nested Exploded Papercut Stop-Motion Director (`papercut_stopmotion` Track V2)
 - **Trạng thái**: `ACTIVE`
 - **File Code**: `app/services/papercut_director.py`, `stages/s05_director_plan.py`, `config/prompts/papercut_stopmotion_image.md`, `config/prompts/papercut_stopmotion_video.md`, `config/presets/papercut_stopmotion.yaml`
 - **Hàm/Service**: `segment_transcript_into_beats`, `direct_papercut_stopmotion_plan`, `audit_papercut_plan`, `write_papercut_outputs`, `_run_papercut_stopmotion_director`
 - **Input Contract**: `S09` audio + real `faster-whisper`/`WordBoundary` timestamps (`--max-duration` optional pilot cap), `S02` grounding claims, `S03` script
-- **Output Contract**: `papercut_plan.json`, `flow_video_manifest.json`, `bulk_image_prompts.txt`, `director_plan.json`, `s05_director_plan/artifact.json`
-- **Logic cốt lõi**: Phân đoạn 1 câu = 1 nhịp thị giác (`2.8s–5.5s`), 1 Hero Object + tối đa 3 Supporting Objects cắt giấy cardstock/kraft nhiều lớp có bóng đổ sâu & khoảng âm, 0% chữ/khung viền/mặt bàn, camera khóa tĩnh 100%, nhịp dựng 70% xếp lớp từ hậu cảnh ra tiền cảnh + 30% vi rung giấy sống động.
+- **Output Contract**: `papercut_plan.json` (`v2`), `flow_video_manifest.json`, `bulk_image_prompts.txt`, `director_plan.json`, `s05_director_plan/artifact.json`
+- **Logic cốt lõi**: Phân đoạn nhịp nhanh thuận chiều (`2.2s–3.9s`, khớp clip Flow `4.03s` không rewind); thiết kế diorama **lồng lớp phân rã cơ học** (vỏ tách đôi, bánh răng giấy lồng nhau, chỉ đỏ căng nối, nén bung lớp) luân phiên 7 họ `mechanism_family`; gắn `stat_callout` thật từ S02/S03 ở 20–30% cảnh đỉnh; 0% chữ/khung viền/mặt bàn trong prompt Flow.
 
 ---
 
@@ -86,13 +86,13 @@
 
 ---
 
-### [FT-404] Clean Papercut Blink + 60% Vignette + Post-AAC R128 Assembler
+### [FT-404] Clean Forward-Only 12fps Stop-Motion + Stat Stamps + Whip/Flash + 3-Hit Foley Assembler
 - **Trạng thái**: `ACTIVE`
 - **File Code**: `app/services/papercut_assembler.py`, `stages/s10_render.py`, `stages/s11_qc.py`
-- **Hàm/Service**: `assemble_papercut_stopmotion_video`, `_build_ground_truth_chapters`, `_encode_normalized_aac`
-- **Input Contract**: `clip_*.mp4`, `papercut_plan.json`, `voice_narration.mp3` (`burn_subtitles: false` mặc định)
-- **Output Contract**: `10_render/final.mp4` (`1920x1080`, `30fps`, `-16.0 LUFS`, `<= -2.0 dBTP`), `10_render/chapters.txt`, `remotion_props.json`
-- **Logic cốt lõi**: Cắt khớp thời lượng từng câu (tối đa `1.25x setpts` + `tpad`), chèn hiệu ứng chớp chuyển cảnh `2-frame Blink`, áp Vignette tối 60% đồng nhất biên, không đè chữ/bìa ghi chú, xuất chương YouTube bám sát thời lượng thực.
+- **Hàm/Service**: `assemble_papercut_stopmotion_video`, `_render_stat_stamp_png`, `_render_torn_wipe_strip_png`, `_synthesize_doc_pulse_bed_wav`, `_build_ground_truth_chapters`, `_encode_normalized_aac`
+- **Input Contract**: `clip_*.mp4`, `papercut_plan.json`, `voice_narration.mp3` (`burn_subtitles: false` mặc định, `enable_stat_stamps: true`)
+- **Output Contract**: `10_render/final.mp4` (`1920x1080`, `30fps` CFR mang nhịp `12fps` on-twos, `-16.0 LUFS`, `<= -2.0 dBTP`), `10_render/chapters.txt`, `remotion_props.json`
+- **Logic cốt lõi**: Chạy thuận chiều 100% không rewind (forward `setpts <= 1.38x`), giảm nhịp xuống `12fps` on-twos kèm tăng nét cạnh giấy, xoay vòng chuyển cảnh xé giấy `whip_left/whip_right`, `paper_flash`, và `blink_cut`, đóng tem số liệu `stat_callout` bằng PIL cho `20–30%` cảnh đỉnh, trộn 3 nhịp Foley giấy/cơ khí mỗi cảnh + nền nhịp documentary pulse trước EBU R128.
 
 ---
 

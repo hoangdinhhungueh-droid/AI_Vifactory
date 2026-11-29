@@ -35,6 +35,23 @@ _CAMERA_METADATA_CYCLE: tuple[str, ...] = (
     "ken_burns_br_tl",
 )
 
+_MECHANISM_FAMILIES: tuple[tuple[str, str], ...] = (
+    ("shell_split_reveal", "interlocking cardstock casing splits open along die-cut seams to expose nested inner bullion and relief chambers"),
+    ("nested_gear_cascade", "multi-plane paper cogs and notched cardstock wheels ratchet cleanly forward while outer frame rings snap open"),
+    ("red_yarn_snap_tether", "taut crimson paper cords and brass cardstock pins yank separated tiered layers into crisp multi-depth tension"),
+    ("caliper_compression_burst", "heavy folded cardstock jaws compress a central paper core causing cut paper discs and slips to burst outward"),
+    ("paper_strata_peel_up", "concentric stepped kraft and slate cardstock ridges peel upward sequentially to reveal recessed amber chambers beneath"),
+    ("domino_vault_unfold", "pleated accordion paper ribs and stacked cardstock arches fan outward cleanly like an exploding pop-up engine"),
+    ("stamp_confetti_impact", "stepped cardstock piston slams cleanly downward scattering miniature cut-paper scraps from inner recessed cavities"),
+)
+
+_TRANSITION_CYCLE: tuple[str, ...] = (
+    "whip_left",
+    "paper_flash",
+    "whip_right",
+    "blink_cut",
+)
+
 _BANNED_VISUAL_TERMS: tuple[str, ...] = (
     "cutting mat",
     "wooden desk",
@@ -92,8 +109,8 @@ def _is_clause_end(word: str) -> bool:
 def segment_transcript_into_beats(
     transcript_segments: List[Dict[str, Any]],
     max_duration_sec: Optional[float] = None,
-    min_beat_s: float = 2.8,
-    max_beat_s: float = 5.5,
+    min_beat_s: float = 2.2,
+    max_beat_s: float = 3.9,
 ) -> List[Dict[str, Any]]:
     """Partitions Whisper words into contiguous 1-beat = 1-visual-cut diorama segments."""
     words = _flatten_words(transcript_segments)
@@ -141,7 +158,7 @@ def segment_transcript_into_beats(
             flush = True
         elif can_flush and _is_sentence_end(w["word"]):
             flush = True
-        elif can_flush and span >= 3.4 and _is_clause_end(w["word"]):
+        elif can_flush and span >= 2.7 and _is_clause_end(w["word"]):
             flush = True
         elif must_flush:
             flush = True
@@ -162,7 +179,7 @@ def segment_transcript_into_beats(
 
     # Enforce <= max_beat_s by splitting any oversized multi-word beat at measured word boundaries
     normalized_beats: List[Dict[str, Any]] = []
-    cap_beat_s = min(max_beat_s, 5.2)
+    cap_beat_s = min(max_beat_s, 3.85)
     for b in beats:
         b_words = b.get("words") or []
         if b["duration_sec"] > max_beat_s and len(b_words) >= 4:
@@ -218,22 +235,47 @@ def _clean_prompt_text(text: str) -> str:
     return out
 
 
-def _render_video_prompt(layers: List[str], video_template: str) -> str:
+def _render_video_prompt(
+    layers: List[str],
+    video_template: str,
+    mechanism_desc: Optional[str] = None,
+) -> str:
     clean_layers = [re.sub(r"\s+", " ", str(x or "")).strip() for x in (layers or []) if str(x or "").strip()]
     if not clean_layers:
         clean_layers = [
             "distant multi-plane paper skyline clouds and horizon hills",
             "midground sculpted cardstock architecture and arches",
-            "foreground hero paper emblem settling firmly in sharp relief",
+            "foreground nested cardstock mechanism housing interlocking inner cores",
         ]
     layers_desc = "; then ".join(clean_layers[:3])
+    mech_text = (
+        re.sub(r"\s+", " ", str(mechanism_desc or "")).strip()
+        or "outer cardstock shell hinges split cleanly along die-cut seams to expose rotating inner paper gears and stacked discs"
+    )
     body_lines = [
         ln.strip()
         for ln in video_template.splitlines()
         if ln.strip() and not ln.strip().startswith("#")
     ]
     joined = " ".join(body_lines)
-    return joined.replace("{layers_desc}", layers_desc)
+    return joined.replace("{layers_desc}", layers_desc).replace("{mechanism_desc}", mech_text)
+
+
+def _extract_grounded_stat_callout(narration: str, claims_summary: List[Dict[str, Any]]) -> Optional[str]:
+    """Extracts an exact grounded numeric metric from narration or S02 claims without hallucinating."""
+    m_kr = re.search(r"(\d+(?:\.\d+)?\s*(?:조원|조|억원|억|%|배))", narration or "")
+    if m_kr:
+        cand = re.sub(r"\s+", "", m_kr.group(1))
+        return cand[:12] if len(cand) <= 12 else None
+    m_en = re.search(r"(\$\d+(?:\.\d+)?[BMKT]?|\d+(?:\.\d+)?%)", narration or "")
+    if m_en:
+        cand = m_en.group(1).strip()
+        return cand[:12] if len(cand) <= 12 else None
+    for cl in claims_summary:
+        metric = str(cl.get("metric") or "").strip()
+        if metric and len(metric) <= 12 and any(ch.isdigit() for ch in metric):
+            return metric
+    return None
 
 
 def _extract_scenes_json(raw_reply: str) -> List[Dict[str, Any]]:
@@ -310,6 +352,10 @@ def audit_papercut_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
         if "locked" not in vid_p or ("back to front" not in vid_p and "back-to-front" not in vid_p):
             violations.append(f"Scene {i} video_prompt missing locked camera or back-to-front assembly")
 
+        stat_tag = sc.get("stat_callout")
+        if stat_tag is not None and len(str(stat_tag).strip()) > 16:
+            violations.append(f"Scene {i} stat_callout exceeds 16 chars ({stat_tag!r})")
+
     if scenes and abs(prev_end - dur) > 0.25:
         violations.append(f"Last scene end {prev_end:.3f}s mismatches plan duration {dur:.3f}s")
 
@@ -328,29 +374,32 @@ def _synthesize_deterministic_scene_spec(idx: int, beat: Dict[str, Any]) -> Dict
         "sage-olive folded hills, warm sand cardstock, and off-white paper horizon",
     )
     heroes = (
-        "towering folded cardstock financial vault tower",
-        "sculpted kraft paper cargo container scale in asymmetric balance",
-        "layered navy paper bank facade with recessed arched portico",
-        "sculpted terracotta paper megaphone perched on stepped cardstock plinth",
-        "folded cream paper hourglass filled with fine amber paper discs",
-        "monolithic charcoal paper bridge spanning separated cardstock cliff slabs",
+        "split-casing folded cardstock financial vault revealing interlocking brass paper gears",
+        "nested kraft paper cargo scale with bursting stacked gold paper bullion core",
+        "cutaway navy paper bank dome with hinged facade exposing rotating inner cogwheels",
+        "terracotta cardstock compression press ejecting thin cream ledger discs outward",
+        "stepped hourglass vault housing layered concentric paper chambers connected by red yarn",
+        "monolithic charcoal paper bridge splitting open to drop accordion-folded arches",
     )
     pal = palettes[idx % len(palettes)]
     hero = f"{heroes[idx % len(heroes)]} #{idx + 1}"
+    mech_family, mech_desc = _MECHANISM_FAMILIES[idx % len(_MECHANISM_FAMILIES)]
     layers = [
         f"layered paper sky and distant atmospheric skyline cutout in {pal}",
         "midground tiered folded cardstock terrain ridges and minimal supporting silhouettes",
-        f"foreground focal {hero} with crisp visible cut paper edges and glue joints",
+        f"foreground nested focal {hero} with interlocking die-cut seams and glue joints",
     ]
     img_prompt = (
-        f"Wide 16:9 2.5D layered papercut diorama featuring one dominant hero centerpiece: {hero}, "
+        f"Wide 16:9 2.5D nested layered papercut diorama featuring one dominant dissectable hero assembly: {hero}, "
         f"flanked by two subtle folded supporting cardstock silhouettes over tiered paper terrain and layered clouds, "
-        f"palette of {pal}, generous negative space, soft directional studio lighting casting deep physical shadow gaps between planes, "
+        f"palette of {pal}, generous negative space, soft directional studio lighting casting deep physical shadow gaps between inner and outer paper planes, "
         f"thick textured cardstock and kraft paper with visible cut edges, {MANDATORY_IMAGE_SUFFIX}"
     )
     return {
         "idx": idx,
         "beat": (idx % 5) + 1,
+        "mechanism_family": mech_family,
+        "mechanism_desc": mech_desc,
         "hero_object": hero,
         "supporting_objects": ["distant cardstock skyline", "layered paper horizon clouds"],
         "palette": pal,
@@ -369,24 +418,25 @@ def direct_papercut_stopmotion_plan(
     max_duration_sec: Optional[float] = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    """Generates and validates a complete 2.5D papercut stop-motion diorama plan from voice timestamps."""
+    """Generates and validates a complete 2.5D nested papercut stop-motion diorama plan."""
     beats = segment_transcript_into_beats(transcript_segments, max_duration_sec=max_duration_sec)
     duration = float(beats[-1]["end"])
     image_spec = IMAGE_PROMPT_SPEC_PATH.read_text(encoding="utf-8")
     video_template = VIDEO_PROMPT_SPEC_PATH.read_text(encoding="utf-8")
 
+    claims_summary = [
+        {
+            "metric": c.get("metric") or c.get("quantified_value") or "",
+            "fact": str(c.get("claim_text") or c.get("statement") or "")[:140],
+        }
+        for c in (grounding_claims or [])[:12]
+        if isinstance(c, dict)
+    ]
+
     raw_items: List[Dict[str, Any]] = []
     if not dry_run:
         from app.services.model_gateway import get_global_gateway
 
-        claims_summary = [
-            {
-                "metric": c.get("metric") or c.get("quantified_value") or "",
-                "fact": str(c.get("claim_text") or c.get("statement") or "")[:140],
-            }
-            for c in (grounding_claims or [])[:10]
-            if isinstance(c, dict)
-        ]
         user_payload = {
             "market": market,
             "episode_title": title or run_id,
@@ -406,8 +456,8 @@ def direct_papercut_stopmotion_plan(
         raw_reply = gw.call_llm(
             prompt=json.dumps(user_payload, ensure_ascii=False, indent=2),
             system_prompt=image_spec,
-            max_tokens=6500,
-            temperature=0.4,
+            max_tokens=7200,
+            temperature=0.45,
             timeout=120.0,
             fallback="gpt-6.1-sol",
         )
@@ -415,6 +465,11 @@ def direct_papercut_stopmotion_plan(
 
     directed_scenes: List[Dict[str, Any]] = []
     used_heroes: set[str] = set()
+    prev_mech: str = ""
+    max_stamps = max(2, int(round(len(beats) * 0.28))) if len(beats) >= 6 else (1 if len(beats) >= 3 else 0)
+    stamps_assigned = 0
+    last_stamp_idx = -3
+
     for idx, beat in enumerate(beats):
         llm_sc = raw_items[idx] if idx < len(raw_items) and isinstance(raw_items[idx], dict) else {}
         fallback_sc = _synthesize_deterministic_scene_spec(idx, beat)
@@ -430,12 +485,42 @@ def direct_papercut_stopmotion_plan(
         layers = [str(x).strip() for x in layers_raw[:3] if str(x).strip()] if isinstance(layers_raw, list) else fallback_sc["back_to_front_layers"]
         palette = str(llm_sc.get("palette") or fallback_sc["palette"]).strip()
 
+        mech_family = str(llm_sc.get("mechanism_family") or fallback_sc["mechanism_family"]).strip()
+        if mech_family == prev_mech or not mech_family:
+            alt_idx = (idx + 1) % len(_MECHANISM_FAMILIES)
+            mech_family, default_mech_desc = _MECHANISM_FAMILIES[alt_idx]
+        else:
+            default_mech_desc = fallback_sc["mechanism_desc"]
+        prev_mech = mech_family
+        mech_desc = str(llm_sc.get("mechanism_desc") or default_mech_desc).strip()
+
         raw_img_prompt = str(llm_sc.get("image_prompt") or fallback_sc["image_prompt"]).strip()
         if not any(tok in raw_img_prompt.lower() for tok in ("cardstock", "paper", "kraft", "papercut")):
-            raw_img_prompt = f"Wide 16:9 2.5D layered papercut cardstock diorama: {raw_img_prompt}"
+            raw_img_prompt = f"Wide 16:9 2.5D nested layered papercut cardstock diorama: {raw_img_prompt}"
         img_prompt = _clean_prompt_text(raw_img_prompt)
-        vid_prompt = _render_video_prompt(layers, video_template)
+
+        raw_vid_p = str(llm_sc.get("video_prompt") or "").strip()
+        raw_vid_low = raw_vid_p.lower()
+        if (
+            len(raw_vid_p) >= 90
+            and "locked" in raw_vid_low
+            and ("back to front" in raw_vid_low or "back-to-front" in raw_vid_low)
+        ):
+            vid_prompt = raw_vid_p
+        else:
+            vid_prompt = _render_video_prompt(layers, video_template, mechanism_desc=mech_desc)
+
+        stat_callout: Optional[str] = None
+        if stamps_assigned < max_stamps and (idx - last_stamp_idx) >= 2:
+            raw_stat = llm_sc.get("stat_callout")
+            cand_stat = str(raw_stat).strip() if raw_stat else _extract_grounded_stat_callout(beat["narration"], claims_summary)
+            if cand_stat and cand_stat.lower() not in ("none", "null"):
+                stat_callout = cand_stat[:14]
+                stamps_assigned += 1
+                last_stamp_idx = idx
+
         cam_meta = _CAMERA_METADATA_CYCLE[idx % len(_CAMERA_METADATA_CYCLE)]
+        trans_type = _TRANSITION_CYCLE[idx % len(_TRANSITION_CYCLE)]
         sc_id = beat["scene_id"]
 
         directed_scenes.append({
@@ -449,6 +534,10 @@ def direct_papercut_stopmotion_plan(
             "headline": hero[:42],
             "hero_object": hero,
             "supporting_objects": supp,
+            "mechanism_family": mech_family,
+            "mechanism_desc": mech_desc,
+            "stat_callout": stat_callout,
+            "transition_type": trans_type,
             "palette": palette,
             "back_to_front_layers": layers,
             "image_prompt": img_prompt,
@@ -481,7 +570,7 @@ def direct_papercut_stopmotion_plan(
         })
 
     plan: Dict[str, Any] = {
-        "schema_version": "papercut_stopmotion.v1",
+        "schema_version": "papercut_stopmotion.v2",
         "engine": "papercut_stopmotion",
         "run_id": run_id,
         "episode_id": run_id,
@@ -490,6 +579,10 @@ def direct_papercut_stopmotion_plan(
         "audio": str(audio_path),
         "duration": round(duration, 3),
         "max_duration_cap_sec": max_duration_sec,
+        "stopmotion_fps": 12,
+        "enable_stat_stamps": True,
+        "vignette_strength": 0.58,
+        "blink_transition_frames": 2,
         "total_scenes": len(directed_scenes),
         "scenes": directed_scenes,
     }
