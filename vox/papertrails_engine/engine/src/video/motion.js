@@ -1,8 +1,36 @@
-// Pure stateless 3D animation primitives (Anticipation, Squash & Stretch, Arcs, Overlap).
+// Pure stateless 3D animation primitives (Quantized Stop-Motion, Anticipation, Squash & Stretch, Arcs, Overlap).
 export const clamp01 = x => Math.min(1, Math.max(0, x));
 export const smooth = x => { const u = clamp01(x); return u * u * (3 - 2 * u); };
 export const easeInOutCubic = x => { const u = clamp01(x); return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; };
 export const easeOutBack = x => { const u = clamp01(x); const c = 1.70158; return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2); };
+
+/** Quantizes continuous time into discrete stop-motion frame steps (e.g. 7.5 fps = on-fours at 30fps). */
+export function quantizeTime(t, fps = 7.5) {
+  const safeFps = Math.max(2, Math.min(30, Number(fps) || 7.5));
+  return Math.floor(Math.max(0, t) * safeFps + 1e-6) / safeFps;
+}
+
+/** Quantizes normalized progress 0..1 into discrete stop-motion ticks. */
+export function quantizeProgress(p, steps = 8) {
+  const u = clamp01(p);
+  if (u >= 0.999) return 1;
+  const n = Math.max(2, Math.round(steps));
+  return Math.floor(u * n + 1e-6) / n;
+}
+
+/** Fast 2-beat stop-motion whip curve with slight overshoot snap before settling. */
+export function snappyWhip(u) {
+  const t = clamp01(u);
+  if (t < 0.72) return smooth(t / 0.72) * 1.05;
+  return 1.05 - 0.05 * smooth((t - 0.72) / 0.28);
+}
+
+/** Sequential cut-paper layer pop-in snapped to stop-motion ticks. */
+export function layerStepEnter(local, delaySec = 0, durSec = 0.18, fps = 7.5) {
+  const qt = quantizeTime(Math.max(0, local - delaySec), fps);
+  const u = clamp01(qt / Math.max(0.06, durSec));
+  return easeOutBack(u);
+}
 
 /** Volume-preserving Squash & Stretch around grounded Y base: sx * sy * sz ~= 1. */
 export function squashPreserveVolume(sy) {

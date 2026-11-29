@@ -23,6 +23,7 @@ const check = (ok, message) => { if (!ok) throw new Error(`Invalid timeline: ${m
 export function validateTimeline(t) {
   check(t && typeof t === 'object' && t.version === 1, 'version must be 1');
   if (t.stageMode !== undefined) check(['forensic_desk', 'storybook'].includes(t.stageMode), 'unsupported stageMode');
+  if (t.stopMotionFps !== undefined) check(typeof t.stopMotionFps === 'number' && Number.isFinite(t.stopMotionFps) && t.stopMotionFps >= 4 && t.stopMotionFps <= 30, 'stopMotionFps 4..30');
   if (t.market !== undefined) check(typeof t.market === 'string' && /^[A-Z]{2}$/.test(t.market), 'market must be 2-letter uppercase code');
   if (t.illustrations !== undefined) {
     check(t.illustrations && typeof t.illustrations === 'object' && !Array.isArray(t.illustrations), 'illustrations must be object map');

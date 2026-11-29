@@ -991,6 +991,7 @@ def direct_papertrails_timeline_with_llm(
     market: str = "EN",
     orientation: str = "landscape",
     fps: int = 30,
+    stop_motion_fps: float = 7.5,
     seed: int = 42,
     direction_md_path: Optional[Path] = None,
     composite_seeds_dir: Optional[Path] = None,
@@ -1207,6 +1208,7 @@ def direct_papertrails_timeline_with_llm(
     timeline_spec: Dict[str, Any] = {
         "version": 1,
         "stageMode": "forensic_desk",
+        "stopMotionFps": float(stop_motion_fps),
         "market": str(market or "EN").strip().upper()[:2] or "EN",
         **({"illustrations": illustrations} if illustrations else {}),
         "width": width,
@@ -1342,6 +1344,7 @@ def build_papertrails_timeline(
     foley_cues = _attach_timing_sheet_and_foley(timeline_scenes, captions)
     return {
         "version": 1,
+        "stopMotionFps": 7.5,
         "market": str(market or "EN").strip().upper()[:2] or "EN",
         "width": width,
         "height": height,

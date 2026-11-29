@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp01, smooth, easeInOutCubic, easeOutBack, squashPreserveVolume, overlap, impactPulse, bezierArc } from './motion.js';
+import { clamp01, smooth, easeInOutCubic, easeOutBack, squashPreserveVolume, overlap, impactPulse, bezierArc, layerStepEnter } from './motion.js';
 import {
   makeDocumentPrintMaterial,
   makeEditorialClippingMaterial,
@@ -42,9 +42,43 @@ export function createProp(kind, { materials, assets, color = '#b26d42', sceneDa
     return plate;
   };
 
+  // Shared helper: mounts Layer 2 overlapping paper corner flap + Layer 3 tactile crimson seal onto any desk station
+  const mountOverlappingLayers = (anchorGroup, { xOff = 0.92, yOff = -0.22, baseZ = 0.16, flapTilt = -0.14, flapDelay = 0.12, sealDelay = 0.28 } = {}) => {
+    const flapGroup = new THREE.Group();
+    flapGroup.position.set(xOff, yOff, baseZ);
+    flapGroup.rotation.z = flapTilt;
+    anchorGroup.add(flapGroup);
+    rect(1.06, 1.24, kraft, 0, 0, 0, flapGroup);
+    rect(0.98, 1.16, cream, 0, 0, 0.015, flapGroup);
+    const clipMat = makeEditorialClippingMaterial(sceneData, { mode: 'dossier' });
+    applyFace(0.92, 1.10, clipMat, 0, 0, 0.044, flapGroup);
+    applyFace(0.92, 1.10, clipMat, 0, 0, -0.032, flapGroup, Math.PI);
+    const tapeStrip = rect(0.46, 0.12, gold, -0.18, 0.56, 0.06, flapGroup);
+    tapeStrip.rotation.z = 0.12;
+
+    const sealGroup = new THREE.Group();
+    sealGroup.position.set(xOff - 0.34, yOff + 0.38, baseZ + 0.11);
+    anchorGroup.add(sealGroup);
+    disc(0.18, crimson, 0, 0, 0, sealGroup);
+    disc(0.12, gold, 0, 0, 0.025, sealGroup);
+
+    anim.push((t, _p, ctx) => {
+      const sFps = ctx?.stepFps || 7.5;
+      const fPop = layerStepEnter(t, flapDelay, 0.15, sFps);
+      flapGroup.scale.setScalar(Math.max(0.01, fPop));
+      flapGroup.rotation.y = (1 - Math.min(1, fPop)) * 0.65;
+      const cSec = ctx?.scene?.timing?.contactSec ?? sealDelay;
+      const pulse = impactPulse(t, Math.max(flapDelay + 0.08, cSec * 0.65), 0.08, 0.10, 0.16);
+      const sPop = layerStepEnter(t, flapDelay + 0.06, 0.12, sFps);
+      sealGroup.scale.setScalar(Math.max(0.01, sPop * (0.90 + 0.28 * pulse.impact)));
+      sealGroup.position.z = baseZ + 0.11 + 0.22 * pulse.lift;
+    });
+  };
+
   if (isDeskMode) {
     if (illustrationImg) {
-      // HYBRID VOX GRAPHIC NOVEL COLLAGE DIORAMA (AI 4:3 Illustration + Overlapping Broadsheet + Kinetic Accent)
+      // HYBRID VOX GRAPHIC NOVEL COLLAGE DIORAMA (4-Layer Overlapping Assembly at 7.5fps)
+      const sideClip = buildClippingPlate(1.56, 1.88, 1.06, 0.96, -0.20, 0.16, 'dossier', slate);
       const heroPlate = new THREE.Group();
       heroPlate.position.set(-0.34, 1.04, 0.08);
       heroPlate.rotation.y = -0.07;
@@ -56,33 +90,31 @@ export function createProp(kind, { materials, assets, color = '#b26d42', sceneDa
       applyFace(2.30, 1.84, illMat, 0, 0, -0.036, heroPlate, Math.PI);
       disc(0.11, crimson, 0, 0.92, 0.06, heroPlate);
 
-      const sideClip = buildClippingPlate(1.52, 1.86, 1.04, 0.96, -0.14, 0.16, 'dossier', slate);
+      mountOverlappingLayers(heroPlate, { xOff: 1.04, yOff: -0.26, baseZ: 0.14, flapTilt: -0.10, flapDelay: 0.10, sealDelay: 0.24 });
 
-      // Interactive accents placed cleanly on sideClip perimeter so hero illustration & caption stay 100% clear
+      // Stepped perimeter metric bars jutting in front of sideClip
       const miniBars = [];
       for (let i = 0; i < 3; i++) {
-        const h = 0.24 + i * 0.16;
-        const b = rect(0.16, h, i === 1 ? crimson : gold, 0.72 + i * 0.22, 0.16 + h / 2, 0.12);
+        const h = 0.26 + i * 0.18;
+        const b = rect(0.16, h, i === 1 ? crimson : gold, 0.78 + i * 0.22, 0.16 + h / 2, 0.14);
         miniBars.push({ mesh: b, h });
       }
-      const stampBadge = disc(0.17, crimson, 1.48, 0.34, 0.04);
       anim.push((t, p, ctx) => {
-        const stepT = Math.floor(t * 12) / 12;
-        heroPlate.position.y = 1.04 + Math.sin(stepT * 1.4) * 0.025;
-        sideClip.rotation.y = 0.16 + Math.sin(p * Math.PI) * 0.04;
-        const cSec = ctx?.scene?.timing?.contactSec ?? 0.44;
-        const pulse = impactPulse(t, cSec, 0.12, 0.14, 0.26);
-        stampBadge.scale.setScalar(0.88 + 0.24 * pulse.impact);
+        const sFps = ctx?.stepFps || 7.5;
+        const hPop = layerStepEnter(t, 0.03, 0.15, sFps);
+        heroPlate.scale.setScalar(Math.max(0.01, hPop));
+        heroPlate.position.y = 1.04 + Math.sin(t * 2.4) * 0.028;
+        sideClip.rotation.y = 0.16 + Math.sin(p * Math.PI) * 0.05;
         miniBars.forEach(({ mesh: bm, h }, idx) => {
-          const g = Math.max(0.15, Math.min(1, p * 1.5 - idx * 0.12));
+          const g = Math.max(0.15, Math.min(1, p * 1.8 - idx * 0.14));
           bm.scale.y = g;
           bm.position.y = 0.16 + (h * g) / 2;
         });
       });
     } else if (['chart', 'coin', 'briefcase', 'factory', 'container'].includes(kind)) {
-      buildClippingPlate(1.48, 1.72, -1.16, 0.92, -0.22, -0.22, 'dossier', kraft);
+      const rearClip = buildClippingPlate(1.52, 1.76, -1.16, 0.94, -0.22, -0.22, 'dossier', kraft);
       const board = new THREE.Group();
-      board.position.set(0.22, 1.02, 0.04);
+      board.position.set(0.16, 1.02, 0.04);
       root.add(board);
       rect(2.68, 1.96, slate, 0, 0, -0.02, board);
       rect(2.58, 1.88, cream, 0, 0, 0.01, board);
@@ -96,120 +128,137 @@ export function createProp(kind, { materials, assets, color = '#b26d42', sceneDa
         const bh = 0.28 + i * 0.24;
         const bar = rect(0.28, bh, i % 2 ? crimson : gold, -0.68 + i * 0.48, -0.76 + bh / 2, 0.10, board);
         anim.push((t, p) => {
-          const sy = 0.15 + 0.85 * Math.min(1, p * 1.35 - i * 0.08);
+          const sy = 0.15 + 0.85 * Math.min(1, p * 1.7 - i * 0.10);
           bar.scale.y = Math.max(0.1, sy);
           bar.position.y = -0.76 + (bh * bar.scale.y) / 2;
         });
       }
       const trend = mesh(new THREE.BoxGeometry(0.055, 1.66, 0.045), green, 0.05, -0.04, 0.14, board);
       trend.rotation.z = -1.08;
+      mountOverlappingLayers(board, { xOff: 1.08, yOff: 0.26, baseZ: 0.16, flapTilt: 0.12, flapDelay: 0.12, sealDelay: 0.26 });
+      anim.push((t, _p, ctx) => {
+        const sFps = ctx?.stepFps || 7.5;
+        board.scale.setScalar(Math.max(0.01, layerStepEnter(t, 0.03, 0.15, sFps)));
+        rearClip.rotation.y = -0.22 + Math.sin(t * 2.0) * 0.025;
+      });
     } else if (['ledger', 'scale', 'shield', 'courthouse', 'gavel'].includes(kind)) {
-      rect(2.48, 1.98, ink, 0, 1.02, -0.04);
-      rect(1.14, 1.84, cream, -0.59, 1.04, 0.01);
-      rect(1.14, 1.84, cream, 0.59, 1.04, 0.01);
+      const ledgerGroup = new THREE.Group();
+      ledgerGroup.position.set(0, 1.02, 0);
+      root.add(ledgerGroup);
+      rect(2.48, 1.98, ink, 0, 0, -0.04, ledgerGroup);
+      rect(1.14, 1.84, cream, -0.59, 0.02, 0.01, ledgerGroup);
+      rect(1.14, 1.84, cream, 0.59, 0.02, 0.01, ledgerGroup);
       if (sceneData) {
-        applyFace(1.08, 1.76, makeLedgerPagePrintMaterial(sceneData, 'left'), -0.59, 1.04, 0.044);
-        applyFace(1.08, 1.76, makeLedgerPagePrintMaterial(sceneData, 'right'), 0.59, 1.04, 0.044);
+        applyFace(1.08, 1.76, makeLedgerPagePrintMaterial(sceneData, 'left'), -0.59, 0.02, 0.044, ledgerGroup);
+        applyFace(1.08, 1.76, makeLedgerPagePrintMaterial(sceneData, 'right'), 0.59, 0.02, 0.044, ledgerGroup);
       }
-      rect(0.08, 1.88, ink, 0, 1.04, 0.05);
+      rect(0.08, 1.88, ink, 0, 0.02, 0.05, ledgerGroup);
       for (let i = 0; i < 4; i++) {
         const w = 0.34 + ((i * 37) % 48) / 100;
-        const bar = rect(w, 0.10, i % 2 ? crimson : green, -1.02 + w / 2, 1.54 - i * 0.28, 0.074);
-        anim.push((t, p) => { bar.scale.x = Math.max(0.12, Math.min(1, p * 1.6 - i * 0.12)); });
+        const bar = rect(w, 0.10, i % 2 ? crimson : green, -1.02 + w / 2, 0.52 - i * 0.28, 0.074, ledgerGroup);
+        anim.push((_t, p) => { bar.scale.x = Math.max(0.12, Math.min(1, p * 1.9 - i * 0.12)); });
       }
       const sweep = new THREE.Mesh(
         new THREE.BoxGeometry(0.92, 0.13, 0.02),
-        new THREE.MeshBasicMaterial({ color: '#f0c83c', transparent: true, opacity: 0.52 })
+        new THREE.MeshBasicMaterial({ color: '#f0c83c', transparent: true, opacity: 0.55 })
       );
-      sweep.position.set(0.59, 1.48, 0.07);
-      root.add(sweep);
-      const seal = disc(0.22, crimson, 0.86, 0.38, 0.09);
-      anim.push((t, p, ctx) => {
-        const cSec = ctx?.scene?.timing?.contactSec ?? 0.44;
-        sweep.position.y = 1.48 - ((Math.floor(t * 1.8) % 4) * 0.26);
-        const pulse = impactPulse(t, cSec, 0.12, 0.14, 0.24);
-        seal.scale.setScalar(0.85 + 0.22 * pulse.impact);
+      sweep.position.set(0.59, 0.46, 0.07);
+      ledgerGroup.add(sweep);
+      mountOverlappingLayers(ledgerGroup, { xOff: -0.96, yOff: -0.28, baseZ: 0.16, flapTilt: -0.14, flapDelay: 0.10, sealDelay: 0.24 });
+      anim.push((t, _p, ctx) => {
+        const sFps = ctx?.stepFps || 7.5;
+        ledgerGroup.scale.setScalar(Math.max(0.01, layerStepEnter(t, 0.02, 0.14, sFps)));
+        sweep.position.y = 0.46 - ((Math.floor(t * 2.2) % 4) * 0.26);
       });
     } else if (['hanko-stamp', 'brass-caliper', 'forensic-loupe', 'clock', 'vault'].includes(kind)) {
-      buildClippingPlate(2.26, 1.92, 0, 1.02, -0.02, 0, kind === 'hanko-stamp' ? 'stamp' : 'dossier', kraft);
+      const mainPlate = buildClippingPlate(2.26, 1.92, 0, 1.02, -0.02, 0, kind === 'hanko-stamp' ? 'stamp' : 'dossier', kraft);
+      mountOverlappingLayers(mainPlate, { xOff: -0.98, yOff: -0.24, baseZ: 0.14, flapTilt: -0.11, flapDelay: 0.10, sealDelay: 0.24 });
       if (kind === 'hanko-stamp') {
-        const imprint = new THREE.Group(); imprint.position.set(0.56, 0.56, 0.075); root.add(imprint);
+        const imprint = new THREE.Group(); imprint.position.set(0.56, 0.56, 0.09); root.add(imprint);
         imprint.add(new THREE.Mesh(new THREE.RingGeometry(0.20, 0.27, 32), paper(crimson)));
         rect(0.05, 0.22, crimson, 0, 0, 0.01, imprint); rect(0.18, 0.04, crimson, 0, 0.04, 0.01, imprint);
-        const stamper = new THREE.Group(); stamper.position.set(0.56, 0.56, 0.14); root.add(stamper);
+        const stamper = new THREE.Group(); stamper.position.set(0.56, 0.56, 0.16); root.add(stamper);
         rect(0.44, 0.44, gold, 0, 0, 0, stamper);
         rect(0.34, 0.34, crimson, 0, 0, 0.04, stamper);
         mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.64, 24).rotateX(Math.PI / 2), '#6e1e19', 0, 0, 0.36, stamper);
-        anim.push((t, p, ctx) => {
-          const pulse = impactPulse(t, ctx?.scene?.timing?.contactSec ?? 0.44, 0.14, 0.14, 0.28);
-          stamper.position.z = 0.14 + 0.46 * pulse.lift + (1 - pulse.impact) * 0.30;
-          const rev = overlap(t, ctx?.scene?.timing?.contactSec ?? 0.44, 0.02, 0.18);
+        anim.push((t, _p, ctx) => {
+          const pulse = impactPulse(t, ctx?.scene?.timing?.contactSec ?? 0.32, 0.09, 0.11, 0.18);
+          stamper.position.z = 0.16 + 0.46 * pulse.lift + (1 - pulse.impact) * 0.30;
+          const rev = overlap(t, ctx?.scene?.timing?.contactSec ?? 0.32, 0.02, 0.14);
           imprint.visible = rev > 0.01;
           imprint.scale.setScalar(Math.max(0.01, easeOutBack(rev)));
         });
       } else if (kind === 'brass-caliper') {
-        const rail = rect(1.88, 0.13, gold, 0, 1.38, 0.10);
+        const rail = rect(1.88, 0.13, gold, 0, 1.38, 0.14);
         for (let i = 0; i < 9; i++) rect(0.025, 0.07, ink, -0.76 + i * 0.19, 0, 0.04, rail);
-        const lJaw = new THREE.Group(); lJaw.position.set(-0.28, 1.02, 0.12); root.add(lJaw);
+        const lJaw = new THREE.Group(); lJaw.position.set(-0.28, 1.02, 0.16); root.add(lJaw);
         rect(0.13, 0.82, gold, 0, 0, 0, lJaw); rect(0.24, 0.14, gold, 0.11, -0.34, 0.02, lJaw);
-        const rJaw = new THREE.Group(); rJaw.position.set(0.56, 1.02, 0.12); root.add(rJaw);
+        const rJaw = new THREE.Group(); rJaw.position.set(0.56, 1.02, 0.16); root.add(rJaw);
         rect(0.13, 0.82, gold, 0, 0, 0, rJaw); rect(0.24, 0.14, gold, -0.11, -0.34, 0.02, rJaw);
-        anim.push((t, p, ctx) => {
-          const pulse = impactPulse(t, ctx?.scene?.timing?.contactSec ?? 0.46, 0.14, 0.15, 0.28);
+        anim.push((t, _p, ctx) => {
+          const pulse = impactPulse(t, ctx?.scene?.timing?.contactSec ?? 0.34, 0.09, 0.11, 0.18);
           rJaw.position.x = 0.56 + 0.34 * pulse.lift + 0.28 * (1 - pulse.impact);
         });
       } else if (kind === 'forensic-loupe') {
-        const loupe = new THREE.Group(); loupe.position.set(-0.55, 1.35, 0.26); root.add(loupe);
+        const loupe = new THREE.Group(); loupe.position.set(-0.55, 1.35, 0.28); root.add(loupe);
         loupe.add(new THREE.Mesh(new THREE.RingGeometry(0.36, 0.46, 36), paper(gold)));
         const lens = disc(0.35, '#dcebf2', 0, 0, -0.01, loupe);
         lens.material.transparent = true; lens.material.opacity = 0.34;
         const handle = rect(0.10, 0.66, ink, 0.38, -0.38, 0, loupe);
         handle.rotation.z = Math.PI / 4;
-        anim.push((t, p, ctx) => {
-          const cSec = ctx?.scene?.timing?.contactSec ?? 0.46;
-          const moveU = easeInOutCubic(clamp01(t / Math.max(0.18, cSec)));
-          const pos = bezierArc({ x: -0.58, y: 1.35, z: 0.28 }, { x: 0.24, y: 0.82, z: 0.20 }, 0.32, moveU);
+        anim.push((t, _p, ctx) => {
+          const cSec = ctx?.scene?.timing?.contactSec ?? 0.36;
+          const moveU = easeInOutCubic(clamp01(t / Math.max(0.14, cSec * 0.7)));
+          const pos = bezierArc({ x: -0.58, y: 1.35, z: 0.30 }, { x: 0.24, y: 0.82, z: 0.24 }, 0.30, moveU);
           loupe.position.set(pos.x, pos.y, pos.z);
         });
       } else {
-        // vault / clock editorial plate + metallic dial emblem
-        const wheel = new THREE.Group(); wheel.position.set(0.62, 0.58, 0.11); root.add(wheel);
+        const wheel = new THREE.Group(); wheel.position.set(0.62, 0.58, 0.14); root.add(wheel);
         disc(0.38, slate, 0, 0, -0.02, wheel);
         disc(0.30, gold, 0, 0, 0.01, wheel);
         for (let i = 0; i < 6; i++) {
           const sp = rect(0.05, 0.44, cream, 0, 0, 0.03, wheel);
           sp.rotation.z = (i * Math.PI) / 3;
         }
-        anim.push((t) => { wheel.rotation.z = Math.sin(t * 1.4) * 1.2; });
+        anim.push((t) => { wheel.rotation.z = Math.sin(t * 2.2) * 1.4; });
       }
+      anim.push((t, _p, ctx) => {
+        const sFps = ctx?.stepFps || 7.5;
+        mainPlate.scale.setScalar(Math.max(0.01, layerStepEnter(t, 0.03, 0.14, sFps)));
+      });
     } else {
-      // Layered Broadsheet Newspaper Spread with animated golden highlighter bar
-      buildClippingPlate(1.42, 1.72, -1.04, 0.94, -0.18, -0.22, 'dossier', slate);
+      // Layered Broadsheet Newspaper Spread with animated highlighter bar + overlapping clipping corner
+      const rearPlate = buildClippingPlate(1.48, 1.76, -1.04, 0.94, -0.20, -0.22, 'dossier', slate);
       const mainPaper = buildClippingPlate(2.24, 1.98, 0.18, 1.04, 0.04, 0.05, 'dossier', kraft);
       const hiBar = new THREE.Mesh(
         new THREE.BoxGeometry(1.56, 0.16, 0.02),
-        new THREE.MeshBasicMaterial({ color: '#f4ce42', transparent: true, opacity: 0.48 })
+        new THREE.MeshBasicMaterial({ color: '#f4ce42', transparent: true, opacity: 0.50 })
       );
       hiBar.position.set(-0.04, 0.16, 0.065);
       mainPaper.add(hiBar);
       const pin = disc(0.11, crimson, 0, 0.90, 0.07, mainPaper);
       void pin;
-      anim.push((t, p) => {
-        const sweep = clamp01(p * 1.8);
+      mountOverlappingLayers(mainPaper, { xOff: 0.96, yOff: -0.24, baseZ: 0.14, flapTilt: 0.13, flapDelay: 0.12, sealDelay: 0.25 });
+      anim.push((t, p, ctx) => {
+        const sFps = ctx?.stepFps || 7.5;
+        mainPaper.scale.setScalar(Math.max(0.01, layerStepEnter(t, 0.03, 0.14, sFps)));
+        rearPlate.rotation.y = -0.22 + Math.sin(t * 2.0) * 0.025;
+        const sweep = clamp01(p * 2.1);
         hiBar.scale.x = Math.max(0.05, easeInOutCubic(sweep));
         hiBar.position.x = -0.82 + 0.78 * hiBar.scale.x;
       });
     }
     return { group: root, update(time, progress, action, ctx = {}) {
-      const open = action === 'reveal' ? easeOutBack(clamp01(progress / 0.42)) : 1;
-      root.rotation.x = -(1 - open) * 0.22;
+      const sFps = ctx?.stepFps || 7.5;
+      const open = action === 'reveal' ? layerStepEnter(time, 0.0, 0.18, sFps) : 1;
+      root.rotation.x = -(1 - open) * 0.24;
       if (action === 'grow') {
-        const gu = easeOutBack(clamp01(progress / 0.36));
+        const gu = layerStepEnter(time, 0.0, 0.18, sFps);
         root.scale.setScalar(0.84 + 0.16 * gu);
       } else {
         root.scale.setScalar(1);
       }
-      root.position.y = action === 'celebrate' ? Math.abs(Math.sin(time * 4)) * 0.08 : 0;
+      root.position.y = action === 'celebrate' ? Math.abs(Math.sin(time * 4)) * 0.09 : Math.sin(time * 2.1) * 0.012;
       for (const fn of anim) fn(time, Math.min(1, progress * 2), ctx);
     }};
   }

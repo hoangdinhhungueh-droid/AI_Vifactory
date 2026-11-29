@@ -16,7 +16,7 @@
   2. Gọi `ModelGateway.call_llm` với system spec tách rời tại `config/prompts/papertrails_director.md` (Rule 132/128).
   3. Cắt shot nhịp `2.0s–5.0s` trên đúng ranh giới chỉ mục từ (`word_start_idx..word_end_idx`), phủ 100% không hở khoảng thời gian.
   4. Chọn ngữ nghĩa trên toàn bộ **35 Paper Props** (`hanko-stamp`, `brass-caliper`, `forensic-loupe`, `courthouse`, `gavel`, `ledger`, `container`, `vault`, `scale`, `contract`, `megaphone`, `briefcase`, `shield` + 22 props gốc) và **5 Biomes** (`heartland`, `pinewood`, `desert`, `snow`, `blossom`), cấm lặp `prop` hoặc cặp `(biome, prop)` hoặc `camera` liền kề (kể cả khi chia shot dài).
-  5. Chỉ sử dụng camera động học liên tục phi tuyến (`push`, `orbit`, `crane`, `low` với `easeInOutCubic`/`smooth` trong `motion.js`); làm sạch tiêu đề theo Rule 136 (zero `B1_L01` leak); bắt buộc gắn `note` cards từ số liệu S02 thật (`>= 25%` số shot, tối thiểu `20%` tại gate fail-closed) bằng ngôn ngữ bản địa (`KR`/`EN`/`JA`/`VN`); dùng bảng màu lưu trữ (`#7d342b` thay tím neon); đính kèm **Contact-Frame Timing Sheet (`±2f`)** + `foley_cues` và chạy cổng `audit_papertrails_timeline_antipatterns` fail-closed.
+  5. Hỗ trợ tùy chọn `max_duration_sec` trên Papertrails (`_run_papertrails_voice_first_director` cắt âm thanh/ASR an toàn) và xuất `"stopMotionFps": 7.5`; chỉ sử dụng camera động học (`push`, `orbit`, `crane`, `low`), làm sạch tiêu đề theo Rule 136 (zero `B1_L01` leak), gắn `note` cards S02 (`>= 25%`, tối thiểu `20%`) bản địa hóa, bảng màu lưu trữ (`#7d342b`) + `foley_cues` + `audit_papertrails_timeline_antipatterns` fail-closed.
 
 ---
 
@@ -27,9 +27,9 @@
 - **Input Contract**: `timeline.json` (`1920x1080`, `stageMode: "forensic_desk"`) & `voice_narration.mp3` (EBU R128 normalized)
 - **Output Contract**: `stills/*.png` + `stills/hg3_visual_audit.json` (Mắt Thần HG3 Gate) + `master_papertrails.mp4` (`1920x1080`, `vox`, `15->30fps CFR`, `jpeg` pipe, `2 workers`, H.264/AAC)
 - **Logic cốt lõi**:
-  1. Sân khấu **Vox 3D Forensic Paper Desk** (`forensic_desk.js`) sử dụng mặt bàn hồ sơ lưu trữ ấm sáng ban ngày (`#b89c74` / 5 `DESK_PALETTES`, `BEAT_STUDIO_MOOD` cân bằng không tối đen không cháy trắng), chồng hồ sơ giấy đa lớp, ghim đồng & sợi chỉ đỏ nối bằng chứng (`H4_TETHER`).
-  2. `print_textures.js` tạo Dynamic Canvas2D Print Textures in tiêu đề cảnh, nguồn báo, ảnh minh họa cắt dán và con số kiểm chứng từ `timeline.json` trực tiếp lên mặt 3D kèm font CJK (`Noto Sans CJK KR`/`JP`).
-  3. Camera 3D giữ **Side-Aware Card Framing** (dịch tâm chiếu sang phía đối diện khi có Note Card để không che prop), nâng góc `low`, `closeExposure: 0.94`, và nhịp động học `motion.js`.
+  1. Sân khấu **Vox 3D Forensic Paper Desk** (`forensic_desk.js`) sử dụng mặt bàn hồ sơ lưu trữ (`#b89c74` / `BEAT_STUDIO_MOOD`), **thu hẹp `JOURNEY_STEP_X = 2.85` (độ lệch `z` đan xen, hiển thị `<= 4` trạm kế cận)** để các bảng hồ sơ trước/sau chồng mép vật lý liên hoàn và nối khít bằng chỉ đỏ/băng keo.
+  2. `print_textures.js` & `props.js` dựng **4 tầng Z-depth bật nối tiếp** (`mountOverlappingLayers`, `layerStepEnter`: báo nền → bảng minh họa/biểu đồ → mảnh cắt phụ chồng mép + kẹp giấy → con dấu sáp đỏ đập khớp).
+  3. **Động cơ Giật Stop-Motion (`stopMotionFps: 7.5`)**: `index.js` lượng tử hóa toàn bộ `camera`, `props`, và thẻ/tag HUD bằng `quantizeTime`/`quantizeProgress` (giữ phụ đề karaoke bám mượt 0ms drift audio) và rút camera whip chuyển trạm về `0.20s` (`snappyWhip`).
   4. Chạy `--stills-only` kết xuất 12 ảnh PNG đại diện (`quality=vox`), sau đó **Mắt Thần HG3 (`audit_hg3_stills`)** tự động kiểm định fail-closed từng khung hình (chặn tối đen `crushed_black_pct <= 18%`, `mean_luma >= 78`, `top30_luma >= 45`; chặn cháy trắng `blown_white_pct <= 16%`, `mean_luma <= 208`; kiểm dải tương phản & chi tiết cạnh) và xuất `hg3_visual_audit.json` trước khi cho phép `render_parallel.mjs`.
 
 ---

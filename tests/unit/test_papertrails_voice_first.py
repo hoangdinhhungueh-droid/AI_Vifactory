@@ -274,6 +274,7 @@ def test_timeline_market_localization_and_forensic_desk_geometry_invariants():
     props_js = (root / "src" / "video" / "props.js").read_text(encoding="utf-8")
     index_js = (root / "src" / "video" / "index.js").read_text(encoding="utf-8")
     timeline_mjs = (root / "src" / "video" / "timeline.mjs").read_text(encoding="utf-8")
+    motion_js = (root / "src" / "video" / "motion.js").read_text(encoding="utf-8")
     video_html = (root / "video.html").read_text(encoding="utf-8")
 
     assert "noDayNightGlow" in daynight_js
@@ -281,11 +282,18 @@ def test_timeline_market_localization_and_forensic_desk_geometry_invariants():
     assert "preloadIllustrationImages" in print_js
     assert "makeIllustratedCollagePlateMaterial" in print_js
     assert "computeJourneyOrigins" in desk_js
+    assert "JOURNEY_STEP_X = 2.85" in desk_js
     for conn_name in ("highlighter_sweep", "timeline_rail", "money_flow", "red_yarn", "paper_tear"):
         assert conn_name in desk_js
     assert "illustrationImg" in props_js
+    assert "mountOverlappingLayers" in props_js
+    assert "layerStepEnter" in props_js
     assert "typeof assets.getTilePrototype === 'function'" in props_js
     assert "preloadIllustrationImages" in index_js
+    assert "quantizeTime" in index_js
+    assert "snappyWhip" in index_js
+    assert "quantizeTime" in motion_js
+    assert "stopMotionFps" in timeline_mjs
     assert "BEAT_STUDIO_MOOD" in index_js
     assert "closeExposure" in index_js
     assert "let warmed = false" in index_js
@@ -295,6 +303,7 @@ def test_timeline_market_localization_and_forensic_desk_geometry_invariants():
     assert "CONNECTORS" in timeline_mjs
     assert "t.illustrations !== undefined" in timeline_mjs
     assert "width:36%" in video_html
+    assert tl.get("stopMotionFps") == 7.5
     s08_src = (Path(__file__).resolve().parent.parent.parent / "stages" / "s08_video_gen.py").read_text(encoding="utf-8")
     assert "audit_hg3_stills" in s08_src
 
