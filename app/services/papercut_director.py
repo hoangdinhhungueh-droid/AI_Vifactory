@@ -406,8 +406,16 @@ def _synthesize_deterministic_scene_spec(idx: int, beat: Dict[str, Any]) -> Dict
         "stepped hourglass vault housing layered concentric paper chambers connected by red yarn",
         "monolithic charcoal paper bridge splitting open to drop accordion-folded arches",
     )
+    variant_tags = (
+        "with exposed inner hinge assembly",
+        "over tiered cardstock fault ridges",
+        "framed by deep stepped paper bays",
+        "with tensioned red yarn anchor pins",
+        "beside cut kraft counterweights",
+        "set in recessed slate relief",
+    )
     pal = palettes[idx % len(palettes)]
-    hero = f"{heroes[idx % len(heroes)]} #{idx + 1}"
+    hero = f"{heroes[idx % len(heroes)]} {variant_tags[(idx // len(heroes)) % len(variant_tags)]}"
     mech_family, mech_desc = _MECHANISM_FAMILIES[idx % len(_MECHANISM_FAMILIES)]
     layers = [
         f"layered paper sky and distant atmospheric skyline cutout in {pal}",
