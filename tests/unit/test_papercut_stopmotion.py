@@ -286,6 +286,17 @@ def test_papercut_hg3_thresholds_accept_dramatic_navy_and_reject_dark_cave(tmp_p
     ok_res = analyze_still_frame(diorama_png, thresholds=PAPERCUT_HG3_THRESHOLDS)
     assert ok_res["passed"] is True, ok_res
 
+    # 1b. Bright studio gallery cardstock with layered paper texture lines & charcoal centerpiece (PASS)
+    gallery_arr = np.full((720, 1280, 3), [236, 233, 224], dtype=np.uint8)
+    gallery_arr[::16, :] = [150, 142, 128]
+    gallery_arr[180:540, 340:940] = [44, 52, 64]
+    gallery_arr[240:480, 480:800] = [212, 184, 140]
+    gallery_arr[310:410, 580:700] = [196, 52, 48]
+    gallery_png = tmp_path / "gallery_cream.png"
+    Image.fromarray(gallery_arr, mode="RGB").save(str(gallery_png))
+    gallery_res = analyze_still_frame(gallery_png, thresholds=PAPERCUT_HG3_THRESHOLDS)
+    assert gallery_res["passed"] is True, gallery_res
+
     # 2. Pitch-black crushed cave (FAIL)
     dark_png = tmp_path / "dark_cave.png"
     Image.new("RGB", (1280, 720), (10, 10, 12)).save(str(dark_png))
