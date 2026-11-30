@@ -6,13 +6,13 @@ import {
   makeLedgerPagePrintMaterial,
 } from './print_textures.js';
 
-export const JOURNEY_STEP_X = 2.85;
+export const JOURNEY_STEP_X = 4.6;
 
 export function computeJourneyOrigins(scenes) {
   const origins = new Map();
   (scenes || []).forEach((s, idx) => {
     const x = idx * JOURNEY_STEP_X;
-    const z = Math.sin(idx * 0.92) * 1.15;
+    const z = Math.sin(idx * 0.72) * 1.65;
     origins.set(s.id, new THREE.Vector3(x, 0, z));
   });
   return origins;
@@ -30,7 +30,7 @@ function buildConnector(parent, a, b, type, mats, sceneData) {
   const end = new THREE.Vector3(b.x, 0.02, b.z);
   const dir = new THREE.Vector3().subVectors(end, start);
   const len = dir.length();
-  if (len < 0.25) return;
+  if (len < 0.4) return;
   const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
   const yaw = Math.atan2(dir.x, dir.z);
 
@@ -39,19 +39,18 @@ function buildConnector(parent, a, b, type, mats, sceneData) {
   g.rotation.y = yaw;
 
   if (type === 'highlighter_sweep') {
-    const ribbonLen = Math.max(0.45, len - 0.95);
-    const ribbon = addDeskMatMesh(new THREE.BoxGeometry(0.24, 0.012, ribbonLen), mats.highlight, false, true);
+    const ribbon = addDeskMatMesh(new THREE.BoxGeometry(0.24, 0.012, Math.max(0.5, len - 2.1)), mats.highlight, false, true);
     g.add(ribbon);
-    for (const tz of [-ribbonLen * 0.48, ribbonLen * 0.48]) {
+    for (const tz of [-(len - 2.4) * 0.48, (len - 2.4) * 0.48]) {
       const cap = addDeskMatMesh(new THREE.BoxGeometry(0.42, 0.018, 0.06), mats.ink, false, true);
       cap.position.set(0, 0.006, tz);
       g.add(cap);
     }
   } else if (type === 'timeline_rail') {
-    const span = Math.max(0.45, len - 0.95);
+    const span = Math.max(0.6, len - 2.0);
     const rail = addDeskMatMesh(new THREE.BoxGeometry(0.08, 0.024, span), mats.brass, true, true);
     g.add(rail);
-    const ticks = Math.max(3, Math.floor(span / 0.72));
+    const ticks = Math.max(3, Math.floor(span / 0.85));
     for (let i = 0; i <= ticks; i++) {
       const zOff = -span * 0.5 + (i / ticks) * span;
       const tick = addDeskMatMesh(new THREE.BoxGeometry(i % 2 === 0 ? 0.44 : 0.24, 0.02, 0.04), i % 2 === 0 ? mats.ink : mats.brass, false, true);
@@ -63,7 +62,7 @@ function buildConnector(parent, a, b, type, mats, sceneData) {
     tab.rotation.y = 0.14;
     g.add(tab);
   } else if (type === 'money_flow') {
-    const span = Math.max(0.45, len - 1.0);
+    const span = Math.max(0.6, len - 2.2);
     const count = 4;
     for (let i = 0; i < count; i++) {
       const zPos = -span * 0.38 + (i / Math.max(1, count - 1)) * (span * 0.76);
@@ -95,7 +94,7 @@ function buildConnector(parent, a, b, type, mats, sceneData) {
     }
     return;
   } else if (type === 'paper_tear') {
-    const span = Math.max(0.45, len - 0.95);
+    const span = Math.max(0.6, len - 2.0);
     const strip = addDeskMatMesh(new THREE.BoxGeometry(0.46, 0.016, span), mats.kraft, true, true);
     g.add(strip);
     for (const tz of [-span * 0.28, span * 0.28]) {
@@ -106,7 +105,7 @@ function buildConnector(parent, a, b, type, mats, sceneData) {
     }
   } else {
     // pullback_mosaic: golden framing registration rails
-    const span = Math.max(0.45, len - 0.95);
+    const span = Math.max(0.6, len - 2.0);
     for (const ox of [-0.42, 0.42]) {
       const rail = addDeskMatMesh(new THREE.BoxGeometry(0.028, 0.012, span), mats.brass, false, true);
       rail.position.set(ox, 0.008, 0);
@@ -266,9 +265,9 @@ export function createForensicDesk({ scene, materials, seed = 42, scenes = [], m
     group: root,
     isWalkable: () => true,
     update(_dt, _pos, time) {
-      const stepT = Math.floor((time || 0) * 7.5) / 7.5;
+      const stepT = Math.floor((time || 0) * 12) / 12;
       for (let i = 0; i < pushpinCaps.length; i++) {
-        pushpinCaps[i].scale.y = 1.0 + Math.sin(stepT * 2.2 + i) * 0.05;
+        pushpinCaps[i].scale.y = 1.0 + Math.sin(stepT * 2.0 + i) * 0.04;
       }
     },
   };

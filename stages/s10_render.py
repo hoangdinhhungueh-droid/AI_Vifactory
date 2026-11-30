@@ -486,8 +486,8 @@ def _validate_and_assemble_video(
             burn_subtitles=bool(getattr(ctx, "burn_subtitles", False)),
             ass_subtitles=ass_file,
             seed=int(pc_doc.get("seed", 42)),
-            stopmotion_fps=int(pc_doc.get("stopmotion_fps", 12)),
-            enable_stat_stamps=bool(pc_doc.get("enable_stat_stamps", True)),
+            stopmotion_fps=int(pc_doc.get("stopmotion_fps", 8)),
+            enable_stat_stamps=bool(pc_doc.get("enable_stat_stamps", False)),
         )
         return
 

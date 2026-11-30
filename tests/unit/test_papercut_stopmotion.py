@@ -116,7 +116,7 @@ def test_segment_transcript_into_beats_honors_max_duration() -> None:
 
 
 def test_direct_papercut_plan_dry_run_and_fail_closed_audit(tmp_path: Path) -> None:
-    """Verifies V2 nested mechanics, peak stat callouts, transitions, and fail-closed desk/text audit."""
+    """Verifies v3 8fps story ensembles, continuity motifs, choreography rotation, and fail-closed audit."""
     from app.services.papercut_director import (
         audit_papercut_plan,
         direct_papercut_stopmotion_plan,
@@ -137,14 +137,20 @@ def test_direct_papercut_plan_dry_run_and_fail_closed_audit(tmp_path: Path) -> N
         max_duration_sec=60.0,
         dry_run=True,
     )
-    assert plan["schema_version"] == "papercut_stopmotion.v2"
-    assert plan["stopmotion_fps"] == 12
+    assert plan["schema_version"] == "papercut_stopmotion.v3"
+    assert plan["stopmotion_fps"] == 8
+    assert plan["enable_stat_stamps"] is False
     assert plan["audit"]["passed"] is True
     assert plan["total_scenes"] == len(plan["scenes"]) >= 12
-    stamped = [sc for sc in plan["scenes"] if sc.get("stat_callout")]
-    assert 1 <= len(stamped) <= max(2, int(round(len(plan["scenes"]) * 0.35)))
-    mechs = [sc.get("mechanism_family") for sc in plan["scenes"]]
-    assert all(mechs) and all(a != b for a, b in zip(mechs, mechs[1:]))
+    choreos = [sc.get("choreography_mode") for sc in plan["scenes"]]
+    assert all(choreos) and all(a != b for a, b in zip(choreos, choreos[1:]))
+    for sc in plan["scenes"]:
+        assert len(sc.get("back_to_front_layers") or []) >= 3
+        assert len(sc.get("primary_subjects") or []) >= 2
+        assert 1 <= len(sc.get("supporting_objects") or []) <= 5
+        assert sc.get("interaction_logic")
+        assert sc.get("continuity_motif")
+        assert sc.get("depth_motion")
 
     written = write_papercut_outputs(tmp_path, plan)
     for key in ("papercut_plan", "bulk_image_prompts", "flow_video_manifest", "director_plan"):
@@ -163,7 +169,7 @@ def test_direct_papercut_plan_dry_run_and_fail_closed_audit(tmp_path: Path) -> N
 
 
 def test_papercut_assembler_renders_1080p_ebur128_and_bounded_chapters(tmp_path: Path) -> None:
-    """Runs V2 forward-only 12fps assembly with wipes, stat stamp, doc bed, Foley, and R128."""
+    """Runs v3 forward-only 8fps assembly with stepped depth reframe, wipes, doc bed, Foley, and R128."""
     from app.services.papercut_assembler import assemble_papercut_stopmotion_video
     from vox.ffmpeg_utils import get_ffmpeg_binary
     from vox.qa.gates import measure_ebur128_loudness, probe_media_file
@@ -218,9 +224,9 @@ def test_papercut_assembler_renders_1080p_ebur128_and_bounded_chapters(tmp_path:
     final_mp4 = tmp_path / "final.mp4"
     chapters_txt = tmp_path / "chapters.txt"
     scenes_meta = [
-        {"scene_id": "SCENE_01", "start": 0.0, "end": 2.0, "headline": "Opening Vault", "transition_type": "blink_cut", "stat_callout": "10조원"},
-        {"scene_id": "SCENE_02", "start": 2.0, "end": 4.0, "headline": "Redacted Ledger", "transition_type": "whip_left", "stat_callout": None},
-        {"scene_id": "SCENE_03", "start": 4.0, "end": 6.0, "headline": "Systemic Crack", "transition_type": "paper_flash", "stat_callout": None},
+        {"scene_id": "SCENE_01", "start": 0.0, "end": 2.0, "headline": "Opening Vault", "transition_type": "blink_cut", "depth_motion": "step_zoom_in", "stat_callout": None},
+        {"scene_id": "SCENE_02", "start": 2.0, "end": 4.0, "headline": "Redacted Ledger", "transition_type": "whip_left", "depth_motion": "step_drift_right", "stat_callout": None},
+        {"scene_id": "SCENE_03", "start": 4.0, "end": 6.0, "headline": "Systemic Crack", "transition_type": "paper_flash", "depth_motion": "locked_hero", "stat_callout": None},
     ]
 
     result = assemble_papercut_stopmotion_video(
@@ -234,13 +240,13 @@ def test_papercut_assembler_renders_1080p_ebur128_and_bounded_chapters(tmp_path:
         blink_frames=2,
         burn_subtitles=False,
         seed=42,
-        stopmotion_fps=12,
-        enable_stat_stamps=True,
+        stopmotion_fps=8,
+        enable_stat_stamps=False,
     )
 
     assert final_mp4.exists() and final_mp4.stat().st_size > 10000
     assert result["duration_in_frames"] > 0
-    assert result["stopmotion_fps"] == 12
+    assert result["stopmotion_fps"] == 8
     assert result["foley_cue_count"] >= 4
     assert len(result["chapters"]) >= 1
 

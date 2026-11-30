@@ -208,10 +208,10 @@ def assemble_papercut_stopmotion_video(
     burn_subtitles: bool = False,
     ass_subtitles: Optional[Path] = None,
     seed: int = 42,
-    stopmotion_fps: int = 12,
-    enable_stat_stamps: bool = True,
+    stopmotion_fps: int = 8,
+    enable_stat_stamps: bool = False,
 ) -> Dict[str, Any]:
-    """Assembles forward-only 12fps 1080p papercut beats with stamps, wipes, and broadcast audio."""
+    """Assembles forward-only 8fps 1080p papercut beats with stepped depth reframe, wipes, and broadcast audio."""
     from vox.ffmpeg_utils import (
         _encode_normalized_aac,
         build_procedural_foley_inputs_and_filter,
@@ -237,7 +237,7 @@ def assemble_papercut_stopmotion_video(
     temp_files: List[Path] = []
 
     fps = 30.0
-    sm_fps = max(8, min(24, int(stopmotion_fps)))
+    sm_fps = max(6, min(24, int(stopmotion_fps)))
     blink_sec = round(max(1, blink_frames) / fps, 4)
     vig_clamped = max(0.0, min(1.0, float(vignette_strength)))
     vig_filter = f"vignette=angle=PI/{(5.4 - 1.3 * vig_clamped):.2f}:eval=init" if vig_clamped > 0.05 else ""
@@ -258,39 +258,72 @@ def assemble_papercut_stopmotion_video(
 
             sc_meta = (scenes_meta[idx] if scenes_meta and idx < len(scenes_meta) else {}) or {}
             trans_type = str(sc_meta.get("transition_type") or ("whip_left" if idx % 3 == 1 else ("paper_flash" if idx % 3 == 2 else "blink_cut")))
+            depth_motion = str(sc_meta.get("depth_motion") or ("step_zoom_in" if idx % 3 == 0 else ("step_drift_right" if idx % 3 == 1 else "locked_hero")))
             stat_callout = str(sc_meta.get("stat_callout") or "").strip() if enable_stat_stamps else ""
 
-            # Strictly forward-only time scaling (NEVER ping-pong rewind!) + 12fps on-twos cadence
+            # Strictly forward-only snappy pacing (faster punch when source >= target, ZERO 1.38x slowmo, ZERO rewind)
             pts_scale = 1.0
-            if clip_dur < target_sec - 0.03 and clip_dur > 0.2:
-                pts_scale = min(1.38, target_sec / clip_dur)
+            if clip_dur >= target_sec * 1.10 and clip_dur > 0.4:
+                pts_scale = max(0.84, target_sec / clip_dur)
+            elif clip_dur < target_sec - 0.03 and clip_dur > 0.2:
+                pts_scale = min(1.06, target_sec / clip_dur)
 
+            n_steps = max(4, int(round(target_sec * sm_fps)))
             src_steps: List[str] = [
                 "scale=1920:1080:force_original_aspect_ratio=increase",
                 "crop=1920:1080",
-                "unsharp=3:3:0.35:3:3:0.0",
+                "unsharp=3:3:0.40:3:3:0.0",
             ]
-            if pts_scale > 1.01:
+            if abs(pts_scale - 1.0) > 0.01:
                 src_steps.append(f"setpts={pts_scale:.4f}*PTS")
 
             effective_dur = clip_dur * pts_scale
+            tail_dur = f"{target_sec:.3f}"
+            if depth_motion in ("step_zoom_in", "step_zoom_out"):
+                z_expr = (
+                    f"1+0.045*min(1,on/{n_steps})"
+                    if depth_motion == "step_zoom_in"
+                    else f"1.045-0.045*min(1,on/{n_steps})"
+                )
+                reframe_chain = (
+                    f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps={sm_fps}"
+                )
+            elif depth_motion in ("step_drift_right", "step_drift_left"):
+                x_dir = (
+                    f"96*min(1,(floor(t*{sm_fps})/{sm_fps})/{tail_dur})"
+                    if depth_motion == "step_drift_right"
+                    else f"96*(1-min(1,(floor(t*{sm_fps})/{sm_fps})/{tail_dur}))"
+                )
+                reframe_chain = (
+                    f"scale=2016:1134:force_original_aspect_ratio=increase,crop=2016:1134,"
+                    f"crop=w=1920:h=1080:x='{x_dir}':y='(ih-oh)/2'"
+                )
+            else:
+                reframe_chain = "setsar=1"
+
             if effective_dur < target_sec - 0.03:
-                # Forward-only loop extension (zero reverse rewind!)
                 repeats = max(2, min(6, int(math.ceil(target_sec / max(0.5, effective_dur)))))
                 split_tags = "".join(f"[fw{k}]" for k in range(repeats))
                 prep_chain = (
-                    f"[0:v]{','.join(src_steps)},fps={sm_fps},setpts=PTS-STARTPTS,split={repeats}{split_tags};"
-                    f"{split_tags}concat=n={repeats}:v=1:a=0,fps=30,trim=duration={target_sec:.3f},setpts=PTS-STARTPTS[base]"
+                    f"[0:v]{','.join(src_steps)},fps={sm_fps},{reframe_chain},setpts=PTS-STARTPTS,split={repeats}{split_tags};"
+                    f"{split_tags}concat=n={repeats}:v=1:a=0,fps=30,tpad=stop_mode=clone:stop_duration=0.25,trim=duration={target_sec:.3f},setpts=PTS-STARTPTS[base]"
                 )
             else:
-                src_steps.extend([f"fps={sm_fps}", "fps=30", f"trim=duration={target_sec:.3f}", "setpts=PTS-STARTPTS"])
+                src_steps.extend([
+                    f"fps={sm_fps}",
+                    reframe_chain,
+                    "fps=30",
+                    "tpad=stop_mode=clone:stop_duration=0.25",
+                    f"trim=duration={target_sec:.3f}",
+                    "setpts=PTS-STARTPTS",
+                ])
                 prep_chain = f"[0:v]{','.join(src_steps)}[base]"
 
             post_steps: List[str] = []
             if vig_filter:
                 post_steps.append(vig_filter)
-            # Studio lamp micro-breath + cardstock tooth (prevents false freeze alarms without blurring static beauty)
-            post_steps.append("eq=brightness='0.012*sin(2*PI*t/0.55)':eval=frame")
+            # Stepped studio lamp micro-breath synced to stopmotion_fps + subtle cardstock tooth
+            post_steps.append(f"eq=brightness='0.014*sin(2*PI*(floor(t*{sm_fps})/{sm_fps})/0.75)':eval=frame")
             post_steps.append("noise=alls=3:allf=t+u")
 
             if idx > 0 and target_sec > 0.8:
@@ -307,16 +340,17 @@ def assemble_papercut_stopmotion_video(
                 extra_chains.append(f"{cur_label}{','.join(post_steps)}[graded]")
                 cur_label = "[graded]"
 
-            # Directional torn-kraft wipe strip across cut on whip transitions (zero duration drift!)
+            # Directional torn-kraft wipe strip stepped on 8fps ticks across cut (zero duration drift!)
             next_in_idx = 1
             if idx > 0 and trans_type in ("whip_left", "whip_right") and target_sec > 0.6:
                 wipe_idx = next_in_idx
                 next_in_idx += 1
                 cmd_inputs.extend(["-loop", "1", "-t", f"{target_sec:.3f}", "-i", str(wipe_strip_png)])
+                qt_wipe = f"(floor(t*{sm_fps})/{sm_fps})"
                 if trans_type == "whip_left":
-                    x_expr = "if(lt(t,0.14),-380+(2300*(t/0.14)),2020)"
+                    x_expr = f"if(lt(t,0.18),-380+(2300*({qt_wipe}/0.18)),2020)"
                 else:
-                    x_expr = "if(lt(t,0.14),1920-(2300*(t/0.14)),-480)"
+                    x_expr = f"if(lt(t,0.18),1920-(2300*({qt_wipe}/0.18)),-480)"
                 extra_chains.append(f"{cur_label}[{wipe_idx}:v]overlay=x='{x_expr}':y=0:shortest=1[wiped]")
                 cur_label = "[wiped]"
 

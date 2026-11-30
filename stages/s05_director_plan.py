@@ -1152,29 +1152,6 @@ def _run_papertrails_voice_first_director(
     except ValueError:
         market_code = "EN"
 
-    max_dur = getattr(ctx, "max_duration_sec", None)
-    if max_dur and float(max_dur) > 5.0 and audio_dur > float(max_dur) + 1.0:
-        cap_s = float(max_dur)
-        capped_segs = [s for s in whisper_segs if float(s.get("end", 0.0)) <= cap_s + 0.5]
-        if not capped_segs:
-            capped_segs = whisper_segs[:1]
-        capped_dur = round(float(capped_segs[-1].get("end") or cap_s), 3)
-        capped_audio = ctx.paths.audio_dir / "voice_narration_cap.mp3"
-        import subprocess
-        from vox.ffmpeg_utils import get_ffmpeg_binary
-        from vox.qa.gates import probe_media_file
-
-        ff = get_ffmpeg_binary()
-        subprocess.run(
-            [ff, "-y", "-i", str(audio_path), "-t", f"{capped_dur:.3f}", "-c:a", "libmp3lame", "-q:a", "2", str(capped_audio)],
-            capture_output=True, check=True, timeout=60,
-        )
-        p_info = probe_media_file(capped_audio)
-        audio_dur = float(p_info.get("format", {}).get("duration") or capped_dur)
-        whisper_segs = [s for s in capped_segs if float(s.get("end", 0.0)) <= audio_dur + 0.05] or capped_segs
-        audio_path = capped_audio
-        logger.info(f"[s05_director_plan] Capped Papertrails pilot audio & ASR to {audio_dur:.2f}s ({len(whisper_segs)} segs)")
-
     direction_md_path = ctx.paths.root / "DIRECTION.md"
     timeline_spec = direct_papertrails_timeline_with_llm(
         transcript_segments=whisper_segs,
@@ -1186,7 +1163,6 @@ def _run_papertrails_voice_first_director(
         market=market_code,
         orientation="landscape",
         fps=fps,
-        stop_motion_fps=7.5,
         seed=42,
         direction_md_path=direction_md_path,
         composite_seeds_dir=ctx.paths.composite_seeds_dir,

@@ -1,6 +1,6 @@
-# UNIVERSAL 2.5D NESTED PAPERCUT STOP-MOTION VIDEO PROMPT TEMPLATE (V2)
+# UNIVERSAL 2.5D MULTI-PLANE STORY PAPERCUT STOP-MOTION VIDEO PROMPT TEMPLATE (V3)
 
-Strictly locked static camera throughout the entire shot — zero zoom, zero pan, zero tilt, zero rotation, zero camera drift. Forward-only handcrafted 12fps tactile stop-motion animation:
-First 30% of shot: back-to-front cardstock planes — {layers_desc} — snap crisply into deep sculpted relief with sharp directional drop shadows and physical cut-edge thickness.
-Middle 45% of shot: nested mechanical dissection — {mechanism_desc} — outer cardstock shell parts hinge, peel, or split apart along visible die-cut seams to expose interlocking nested inner paper gears, tensioned crimson paper cords, or cascading bullion discs popping outward with snappy stop-motion settle bounce.
-Final 25% of shot: sustained mechanical cascade with fluttering cut-paper scraps, vibrating taut threads, and crisp directional studio rim-light shimmer right through the cut. Subtle tactile paper ASMR feel. Zero rewind, zero morphing, zero melting, zero added text, zero logos, zero watermarks.
+Strictly locked static camera throughout the entire shot — zero zoom, zero pan, zero tilt, zero rotation, zero camera drift. Tactile 8fps handcrafted stop-motion cadence with crisp discrete frame-by-frame paper placement and zero smooth CGI interpolation:
+First 35% of shot: handcrafted stop-motion paper assembly from back to front — {layers_desc} — each thick matte cardstock layer drops, slides, or pops crisply into distinct Z-depth planes with a tiny tactile settle bounce and deep directional drop shadows.
+Middle 50% of shot: story-driven multi-plane causal action — {story_action} — interlocking cardstock subjects interact directly across foreground and midground planes in snappy discrete stop-motion steps (tilting, pouring, shifting weight, rising paper waves, advancing cutout figures) with physical paper shadow play.
+Final 15% of shot: living multi-plane paper hold with gentle stepped micro-motion across depth planes (drifting paper clouds in rear plane, rippling folded waves or steam in midground, subtle studio rim-light breathing) right through the cut. Subtle tactile paper ASMR feel. Zero rewind, zero smooth 3D cartoon animation, zero morphing, zero melting, zero added text, zero logos, zero watermarks.

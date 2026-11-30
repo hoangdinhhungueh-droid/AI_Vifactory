@@ -15,7 +15,7 @@ import { createForensicDesk, computeJourneyOrigins } from './forensic_desk.js';
 import { createProp } from './props.js';
 import { preloadIllustrationImages } from './print_textures.js';
 import { validateTimeline, sampleTimeline, seededRandom, frameCount } from './timeline.mjs';
-import { smooth, easeInOutCubic, easeOutBack, clamp01, quantizeTime, quantizeProgress, snappyWhip } from './motion.js';
+import { smooth, easeInOutCubic, easeOutBack } from './motion.js';
 
 // Torn paper edge for the caption strip, deterministic per caption (seeded by its start time).
 function tornClip(seed) {
@@ -40,7 +40,6 @@ window.__papertrails = {
     if(runtime) throw new Error('Already initialized; reload the page to reset deterministic state');
     validateTimeline(timeline);
     const isDeskMode = timeline.stageMode === 'forensic_desk';
-    const smFps = timeline.stopMotionFps || (isDeskMode ? 7.5 : 12);
     const quality=options.quality || 'med';
     const allowSeek=!!options.allowSeek;
     if(!['low','vox','med','high'].includes(quality))throw new Error('Invalid quality');
@@ -146,14 +145,14 @@ window.__papertrails = {
       return { pos, foc };
     }
 
-    function updateCamera(sample, stepLocal, stepProgress) {
+    function updateCamera(sample) {
       const s = sample.scene;
-      const curPose = computePoseForScene(s, stepProgress);
+      const curPose = computePoseForScene(s, sample.progress);
       const idx = sceneIdxMap.get(s.id) ?? 0;
-      if (isDeskMode && idx > 0 && sample.local < 0.22) {
+      if (isDeskMode && idx > 0 && sample.local < 0.55) {
         const prevScene = timeline.scenes[idx - 1];
         const prevPose = computePoseForScene(prevScene, 1.0);
-        const u = snappyWhip(clamp01(stepLocal / 0.20));
+        const u = easeInOutCubic(sample.local / 0.55);
         camera.position.lerpVectors(prevPose.pos, curPose.pos, u);
         focus.lerpVectors(prevPose.foc, curPose.foc, u);
       } else {
@@ -192,11 +191,11 @@ window.__papertrails = {
       for (const s of timeline.scenes) {
         const idx = sceneIdxMap.get(s.id) ?? 0;
         const prop = subjects.get(s.id);
-        const vis = Math.abs(idx - curIdx) <= 4;
+        const vis = Math.abs(idx - curIdx) <= 3;
         prop.group.visible = vis;
         if (vis && s.id !== curId) {
           prop.update(1.5, 1.0, 'idle', { time: state.time, scene: s });
-          prop.group.rotation.y = Math.sin(idx * 0.8) * 0.16;
+          prop.group.rotation.y = Math.sin(idx * 0.8) * 0.14;
         }
       }
     }
@@ -207,7 +206,7 @@ window.__papertrails = {
       syncVisibleNeighborhood(s.id);
       traveller.teleport(origin.x, origin.z, 1, -.2);
       daynight.grade.force(s.biome);daynight.set(s.night,true);
-      updateCamera(sample, 0, 0);
+      updateCamera(sample);
       if (!isDeskMode) {
         for(let i=0;i<90;i++){state.time=-3+i/30;world.update(1/30,traveller.position,traveller.moveDir);}
       }
@@ -218,7 +217,7 @@ window.__papertrails = {
     const elCard=document.querySelector('#card');let cardKey=null;
     const esc=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
     const inline=t=>esc(t).replace(/`([^`]+)`/g,'<code>$1</code>');
-    function cardOverlay(sample, stepLocal){
+    function cardOverlay(sample){
       const c=sample.scene.card;
       if(!c){if(cardKey!==null){elCard.style.display='none';elCard.innerHTML='';cardKey=null;}return;}
       if(cardKey!==sample.scene.id){
@@ -226,17 +225,17 @@ window.__papertrails = {
         if(c.kind==='note')elCard.innerHTML=`<div class="note${c.big?' big':''}">${c.head?`<h3>${inline(c.head)}</h3>`:''}${(c.lines||[]).map((l,i)=>`<div class="ln" data-i="${i}">${c.numbered===false?'':`<span class="dot">${i+1}</span>`}<span>${inline(l)}</span></div>`).join('')}</div>`;
         else{const h=c.hl;elCard.innerHTML=`<div class="photo"><div class="ph"><img src="${c.img}">${h?`<svg viewBox="0 0 100 ${100*(c.aspect||0.5625)}" preserveAspectRatio="none"><ellipse cx="${(h[0]+h[2]/2)*100}" cy="${(h[1]+h[3]/2)*100*(c.aspect||0.5625)}" rx="${h[2]*62}" ry="${h[3]*62*(c.aspect||0.5625)}" fill="none" stroke="#d2321f" stroke-width="0.9" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>`:''}</div>${c.caption?`<div class="cap">${esc(c.caption)}</div>`:''}${c.badge?`<div class="stamp">${esc(c.badge)}</div>`:''}</div>`;}
       }
-      const t=stepLocal,dur=sample.scene.end-sample.scene.start,box=elCard.firstElementChild;
-      const k=snappyWhip(t/.24);box.style.transform=`translateY(${((1-smooth(t/.20))*10).toFixed(2)}vh) rotate(${(Math.sin(sample.scene.start*2.3+t*1.2)*1.8).toFixed(2)}deg) scale(${(.86+.14*k).toFixed(3)})`;box.style.opacity=String(smooth(t/.16));
-      if(c.kind==='note')elCard.querySelectorAll('.ln').forEach(el=>{const i=+el.dataset.i,n=(c.lines||[]).length,at=c.lineAt?.[i]??(.22+i*Math.min(0.65,(dur*.55)/Math.max(1,n)));const v=smooth((t-at)/.18);el.style.opacity=String(v);el.style.transform=`translateX(${((1-v)*1.1).toFixed(2)}em)`;});
-      else{const e=elCard.querySelector('ellipse'),st=elCard.querySelector('.stamp'),hat=c.hlAt??.45;if(e)e.setAttribute('stroke-dashoffset',String(100*(1-smooth((t-hat)/.28))));if(st){const v=smooth((t-(c.badgeAt??hat+.25))/.14);st.style.opacity=String(v);st.style.transform=`rotate(8deg) scale(${(1.7-.7*v).toFixed(3)})`;}}
+      const t=sample.local,dur=sample.scene.end-sample.scene.start,box=elCard.firstElementChild;
+      const k=easeOutBack(t/.5);box.style.transform=`translateY(${((1-smooth(t/.35))*12).toFixed(2)}vh) rotate(${(Math.sin(sample.scene.start*2.3)*1.6).toFixed(2)}deg) scale(${(.88+.12*k).toFixed(3)})`;box.style.opacity=String(smooth(t/.25));
+      if(c.kind==='note')elCard.querySelectorAll('.ln').forEach(el=>{const i=+el.dataset.i,n=(c.lines||[]).length,at=c.lineAt?.[i]??(.35+i*Math.min(1.1,(dur*.65)/Math.max(1,n)));const v=smooth((t-at)/.3);el.style.opacity=String(v);el.style.transform=`translateX(${((1-v)*1.2).toFixed(2)}em)`;});
+      else{const e=elCard.querySelector('ellipse'),st=elCard.querySelector('.stamp'),hat=c.hlAt??.9;if(e)e.setAttribute('stroke-dashoffset',String(100*(1-smooth((t-hat)/.6))));if(st){const v=smooth((t-(c.badgeAt??hat+.5))/.18);st.style.opacity=String(v);st.style.transform=`rotate(8deg) scale(${(1.6-.6*v).toFixed(3)})`;}}
     }
-    function overlays(sample,time,stepLocal){
-      const s=sample.scene;cardOverlay(sample,stepLocal);
+    function overlays(sample,time){
+      const s=sample.scene;cardOverlay(sample);
       if(elTitle.textContent!==s.title)elTitle.textContent=s.title;
-      const tk=snappyWhip(stepLocal/.22);
-      elTitle.style.transform=`translateY(${(1-smooth(stepLocal/.18))*-1.1}em) rotate(${(-2+1.2*Math.sin(s.start*3.1)).toFixed(2)}deg) scale(${(.84+.16*tk).toFixed(3)})`;
-      elTitle.style.opacity=String(smooth(stepLocal/.16));
+      const tk=easeOutBack(sample.local/.45);
+      elTitle.style.transform=`translateY(${(1-smooth(sample.local/.3))*-1.2}em) rotate(${(-2+1.2*Math.sin(s.start*3.1)).toFixed(2)}deg) scale(${(.85+.15*tk).toFixed(3)})`;
+      elTitle.style.opacity=String(smooth(sample.local/.25));
       const text=sample.caption||'';
       elWrap.classList.toggle('empty',!text);
       const tokens=text.split(/\s+/).filter(Boolean),words=sample.captionWords;
@@ -260,25 +259,21 @@ window.__papertrails = {
     }
     function simulate(frame) {
       const time=frame/timeline.fps,sample=sampleTimeline(timeline,time);
-      const stepTime=quantizeTime(time,smFps);
-      const stepLocal=quantizeTime(sample.local,smFps);
-      const sceneDur=Math.max(0.1,sample.scene.end-sample.scene.start);
-      const stepProgress=quantizeProgress(sample.progress,Math.max(4,Math.round(sceneDur*smFps)));
       if(active!==sample.scene.id)enter(sample);
       state.time=time;state.frame=frame;
       const dt=1/timeline.fps;
       traveller.update(dt,sample.scene.action==='walk'?{x:.45,z:0}:{x:0,z:0});
       const p=traveller.position;Object.assign(state.traveller,{x:p.x,y:p.y,z:p.z,dirX:traveller.moveDir.x,dirZ:traveller.moveDir.z,speed:traveller.speed});
-      if(sample.scene.action==='celebrate')traveller.group.position.y+=Math.abs(Math.sin(stepLocal*5))*.12;
-      world.update(dt,p,isDeskMode?stepTime:traveller.moveDir);daynight.update(dt);
+      if(sample.scene.action==='celebrate')traveller.group.position.y+=Math.abs(Math.sin(sample.local*5))*.12;
+      world.update(dt,p,isDeskMode?time:traveller.moveDir);daynight.update(dt);
       if (isDeskMode) applyDeskStudioMood(sample.scene);
-      materials.update(dt);updateCamera(sample,stepLocal,stepProgress);lights.update(dt,traveller,camera);
+      materials.update(dt);updateCamera(sample);lights.update(dt,traveller,camera);
       const prop=subjects.get(sample.scene.id);
-      prop.update(stepLocal,stepProgress,sample.scene.action,{level:levelAt(time),levelAt,time:stepTime,stepFps:smFps,scene:sample.scene});
+      prop.update(sample.local,sample.progress,sample.scene.action,{level:levelAt(time),levelAt,time,scene:sample.scene});
       prop.group.position.x=origins.get(sample.scene.id).x;prop.group.position.z=origins.get(sample.scene.id).z;
       const rawYaw = Math.atan2(camera.position.x-prop.group.position.x,camera.position.z-prop.group.position.z);
       prop.group.rotation.y = isDeskMode ? Math.max(-0.28, Math.min(0.28, rawYaw)) : rawYaw;
-      overlays(sample,time,stepLocal);
+      overlays(sample,time);
       document.body.dataset.scene=sample.scene.id;
       return sample;
     }

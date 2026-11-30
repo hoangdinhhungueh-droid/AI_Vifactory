@@ -35,14 +35,21 @@ _CAMERA_METADATA_CYCLE: tuple[str, ...] = (
     "ken_burns_br_tl",
 )
 
-_MECHANISM_FAMILIES: tuple[tuple[str, str], ...] = (
-    ("shell_split_reveal", "interlocking cardstock casing splits open along die-cut seams to expose nested inner bullion and relief chambers"),
-    ("nested_gear_cascade", "multi-plane paper cogs and notched cardstock wheels ratchet cleanly forward while outer frame rings snap open"),
-    ("red_yarn_snap_tether", "taut crimson paper cords and brass cardstock pins yank separated tiered layers into crisp multi-depth tension"),
-    ("caliper_compression_burst", "heavy folded cardstock jaws compress a central paper core causing cut paper discs and slips to burst outward"),
-    ("paper_strata_peel_up", "concentric stepped kraft and slate cardstock ridges peel upward sequentially to reveal recessed amber chambers beneath"),
-    ("domino_vault_unfold", "pleated accordion paper ribs and stacked cardstock arches fan outward cleanly like an exploding pop-up engine"),
-    ("stamp_confetti_impact", "stepped cardstock piston slams cleanly downward scattering miniature cut-paper scraps from inner recessed cavities"),
+_STORY_CHOREOGRAPHY_MODES: tuple[tuple[str, str], ...] = (
+    ("layered_reveal_cascade", "recessed cardstock skyline tiers pop up while foreground paper facades hinge open to expose inner story chambers"),
+    ("weight_shift_tipping", "opposing thick cardstock structures tilt under uneven payload weight as stacked paper ingots slide across planes"),
+    ("crowd_and_structure_surge", "miniature cutout citizen silhouettes advance in stepped ranks across a midground bridge while tall bank facades tower ahead"),
+    ("horizon_wave_encroach", "folded crimson and deep navy storm paper waves swell step-by-step between midground skyline and foreground hero structures"),
+    ("architectural_fracture_split", "stately courthouse or vault cardstock facade splits along torn paper seams revealing recessed interior paper stacks"),
+    ("conveyor_flow_transfer", "golden cardstock bullion bars transfer in snappy stop-motion hops along a folded paper bridge from institution to recipients"),
+)
+
+_DEPTH_MOTION_CYCLE: tuple[str, ...] = (
+    "step_zoom_in",
+    "step_drift_right",
+    "locked_hero",
+    "step_zoom_out",
+    "step_drift_left",
 )
 
 _TRANSITION_CYCLE: tuple[str, ...] = (
@@ -109,8 +116,8 @@ def _is_clause_end(word: str) -> bool:
 def segment_transcript_into_beats(
     transcript_segments: List[Dict[str, Any]],
     max_duration_sec: Optional[float] = None,
-    min_beat_s: float = 2.2,
-    max_beat_s: float = 3.9,
+    min_beat_s: float = 2.4,
+    max_beat_s: float = 3.85,
 ) -> List[Dict[str, Any]]:
     """Partitions Whisper words into contiguous 1-beat = 1-visual-cut diorama segments."""
     words = _flatten_words(transcript_segments)
@@ -238,19 +245,21 @@ def _clean_prompt_text(text: str) -> str:
 def _render_video_prompt(
     layers: List[str],
     video_template: str,
+    story_action: Optional[str] = None,
     mechanism_desc: Optional[str] = None,
 ) -> str:
     clean_layers = [re.sub(r"\s+", " ", str(x or "")).strip() for x in (layers or []) if str(x or "").strip()]
     if not clean_layers:
         clean_layers = [
-            "distant multi-plane paper skyline clouds and horizon hills",
-            "midground sculpted cardstock architecture and arches",
-            "foreground nested cardstock mechanism housing interlocking inner cores",
+            "distant multi-plane layered cardstock sky, horizon ridges, and paper clouds",
+            "midground architectural skyline and terrain silhouettes separated by deep shadow gaps",
+            "foreground interlocking primary cardstock subjects transferring golden paper bullion",
+            "extreme-foreground dark cardstock framing edge for stage depth",
         ]
-    layers_desc = "; then ".join(clean_layers[:3])
-    mech_text = (
-        re.sub(r"\s+", " ", str(mechanism_desc or "")).strip()
-        or "outer cardstock shell hinges split cleanly along die-cut seams to expose rotating inner paper gears and stacked discs"
+    layers_desc = "; then ".join(clean_layers[:4])
+    action_text = (
+        re.sub(r"\s+", " ", str(story_action or mechanism_desc or "")).strip()
+        or "opposing cardstock structures shift weight while foreground figures and golden paper ingots move step-by-step across connected depth planes"
     )
     body_lines = [
         ln.strip()
@@ -258,7 +267,11 @@ def _render_video_prompt(
         if ln.strip() and not ln.strip().startswith("#")
     ]
     joined = " ".join(body_lines)
-    return joined.replace("{layers_desc}", layers_desc).replace("{mechanism_desc}", mech_text)
+    return (
+        joined.replace("{layers_desc}", layers_desc)
+        .replace("{story_action}", action_text)
+        .replace("{mechanism_desc}", action_text)
+    )
 
 
 def _extract_grounded_stat_callout(narration: str, claims_summary: List[Dict[str, Any]]) -> Optional[str]:
@@ -328,7 +341,7 @@ def _extract_scenes_json(raw_reply: str) -> List[Dict[str, Any]]:
 
 
 def audit_papercut_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
-    """Fail-closed quality gate enforcing Hh0zvOU1eeE diorama structure and zero desk/text clutter."""
+    """Fail-closed quality gate enforcing v3 multi-subject 4-plane diorama structure and zero desk/text clutter."""
     violations: List[str] = []
     scenes = plan.get("scenes") or []
     dur = float(plan.get("duration") or 0.0)
@@ -340,6 +353,7 @@ def audit_papercut_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
     prev_end = 0.0
     prev_hero = ""
     prev_prompt = ""
+    prev_mode = ""
     for i, sc in enumerate(scenes):
         st = float(sc.get("start", -1.0))
         en = float(sc.get("end", -1.0))
@@ -357,8 +371,18 @@ def audit_papercut_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
         prev_hero = hero
 
         supp = sc.get("supporting_objects") or []
-        if len(supp) > 3:
-            violations.append(f"Scene {i} exceeds max 3 supporting_objects ({len(supp)})")
+        if len(supp) > 5:
+            violations.append(f"Scene {i} exceeds max 5 supporting_objects ({len(supp)})")
+
+        layers = sc.get("back_to_front_layers") or []
+        if len(layers) < 3:
+            violations.append(f"Scene {i} requires >= 3 back_to_front_layers ({len(layers)})")
+
+        c_mode = str(sc.get("choreography_mode") or sc.get("mechanism_family") or "").strip()
+        if c_mode:
+            if c_mode == prev_mode:
+                violations.append(f"Scene {i} repeats previous choreography_mode '{c_mode}'")
+            prev_mode = c_mode
 
         img_p = str(sc.get("image_prompt") or "").strip()
         img_low = img_p.lower()
@@ -393,48 +417,82 @@ def audit_papercut_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
 
 def _synthesize_deterministic_scene_spec(idx: int, beat: Dict[str, Any]) -> Dict[str, Any]:
     palettes = (
-        "warm kraft tan, muted ochre, and soft cream cardstock shadows",
-        "deep slate navy, pale ivory cardstock clouds, and brushed amber accent paper",
-        "aged sandstone brown, charcoal silhouette cutouts, and muted crimson accent strip",
-        "sage-olive folded hills, warm sand cardstock, and off-white paper horizon",
+        "deep midnight navy, pale cream clouds, and antique gold cardstock accents",
+        "warm kraft tan, burnt umber hills, and muted crimson cardstock highlights",
+        "charcoal slate grey, ivory plaza ridges, and terracotta cardstock facades",
+        "sage-olive paper terrain, off-white sky bands, and copper-toned cardstock",
     )
-    heroes = (
-        "split-casing folded cardstock financial vault revealing interlocking brass paper gears",
-        "nested kraft paper cargo scale with bursting stacked gold paper bullion core",
-        "cutaway navy paper bank dome with hinged facade exposing rotating inner cogwheels",
-        "terracotta cardstock compression press ejecting thin cream ledger discs outward",
-        "stepped hourglass vault housing layered concentric paper chambers connected by red yarn",
-        "monolithic charcoal paper bridge splitting open to drop accordion-folded arches",
+    ensembles = (
+        (
+            "tilted cardstock central vault linked by red paper bridge to stacked gold bullion barges",
+            ["hinged dark navy cardstock vault door", "cutout analyst couriers pushing folded gold bullion"],
+            ["layered paper city towers", "crimson paper harbor wave", "cream arched paper causeway", "foreground torn kraft parapet"],
+            "courier silhouettes transfer golden bullion stacks across the arched paper bridge while crimson tide rises beneath",
+            "crimson folded wave and gold bullion ribbon",
+        ),
+        (
+            "tilted copper cardstock balance scale outweighing fragile ivory house silhouettes",
+            ["oversized copper paper balance beam", "tiny dark paper citizens bracing leaning pillars"],
+            ["pleated amber accordion folds", "layered paper storm clouds", "recessed cream horizon terrace", "foreground dark cutout ridge"],
+            "heavy ivory paper slabs weigh down one pan while golden paper coins cascade toward waiting figures",
+            "warm kraft stacked ingots",
+        ),
+        (
+            "hinged terracotta bank building feeding paper ingots along ramp toward courthouse plaza",
+            ["tilted terracotta cardstock corporate tower", "ivory folded conveyor ramp and waiting cutout row"],
+            ["punched-window background skyline", "sliced crimson cloud slabs", "tiered plaster-tone courtyard steps", "foreground dark archway corner"],
+            "tower hinges forward as stacked paper ingots slide step-by-step down the ramp past waiting silhouettes",
+            "terracotta facade & red paper thread",
+        ),
+        (
+            "tall leaning stack of ten gold cardstock slabs beside dwarfed paper harbor piers",
+            ["tottering ten-tier gold cardstock column", "cutout worker holding ivory measuring rod"],
+            ["embossed navy paper plaza rings", "circular cream moon cutout", "recessed slate breakwater", "foreground silhouette crowd"],
+            "leaning gold stack wobbles step-by-step under lateral pressure while storm waves crest against the breakwater",
+            "copper seal and crimson horizon strip",
+        ),
+        (
+            "split slate courthouse portico revealing torn crimson ledger pages inside",
+            ["parted cardstock courthouse columns", "tiny inspector cutouts lifting crimson folded ribbon"],
+            ["deep slate sky tiers", "pleated cream stair treads", "scattered gold disc debris", "foreground silhouetted pine ridge"],
+            "courthouse columns part along torn seams as red paper ribbon tightens between foreground inspectors",
+            "crimson evidence ribbon",
+        ),
     )
     variant_tags = (
-        "with exposed inner hinge assembly",
+        "along stepped harbor breakwater",
         "over tiered cardstock fault ridges",
-        "framed by deep stepped paper bays",
-        "with tensioned red yarn anchor pins",
-        "beside cut kraft counterweights",
-        "set in recessed slate relief",
+        "beneath looming layered storm clouds",
+        "across arched ivory viaduct tiers",
     )
     pal = palettes[idx % len(palettes)]
-    hero = f"{heroes[idx % len(heroes)]} {variant_tags[(idx // len(heroes)) % len(variant_tags)]}"
-    mech_family, mech_desc = _MECHANISM_FAMILIES[idx % len(_MECHANISM_FAMILIES)]
+    ens_title, prim, supp, logic_txt, motif = ensembles[idx % len(ensembles)]
+    hero = f"{ens_title} {variant_tags[(idx // len(ensembles)) % len(variant_tags)]}"
+    choreo_mode, choreo_desc = _STORY_CHOREOGRAPHY_MODES[idx % len(_STORY_CHOREOGRAPHY_MODES)]
     layers = [
-        f"layered paper sky and distant atmospheric skyline cutout in {pal}",
-        "midground tiered folded cardstock terrain ridges and minimal supporting silhouettes",
-        f"foreground nested focal {hero} with interlocking die-cut seams and glue joints",
+        f"far atmospheric cardstock sky, layered clouds, and horizon ridge in {pal}",
+        f"midground architectural skyline and terrain relief with {supp[0]} and {supp[1]}",
+        f"foreground interlocking ensemble of {prim[0]} and {prim[1]} ({logic_txt})",
+        f"extreme-foreground framing edge of {supp[-1]} casting deep studio drop shadow",
     ]
     img_prompt = (
-        f"Wide 16:9 2.5D nested layered papercut diorama featuring one dominant dissectable hero assembly: {hero}, "
-        f"flanked by two subtle folded supporting cardstock silhouettes over tiered paper terrain and layered clouds, "
-        f"palette of {pal}, generous negative space, soft directional studio lighting casting deep physical shadow gaps between inner and outer paper planes, "
-        f"thick textured cardstock and kraft paper with visible cut edges, {MANDATORY_IMAGE_SUFFIX}"
+        f"Wide 16:9 2.5D multi-plane layered papercut diorama across 4 distinct Z-depth cardstock tiers: "
+        f"far backdrop of {layers[0]}; midground featuring {supp[0]}, {supp[1]}, and {supp[2]}; "
+        f"foreground interlocking ensemble where {prim[0]} connects physically with {prim[1]} — {logic_txt}; "
+        f"framed at bottom corner by {supp[-1]}, recurring visual motif of {motif}. "
+        f"Palette of {pal}, visible 200gsm cut paper edges, handmade glue seams, deep directional studio shadows between depth planes, "
+        f"strictly clean pure cardstock surfaces, {MANDATORY_IMAGE_SUFFIX}"
     )
     return {
         "idx": idx,
         "beat": (idx % 5) + 1,
-        "mechanism_family": mech_family,
-        "mechanism_desc": mech_desc,
+        "choreography_mode": choreo_mode,
+        "story_action": f"{logic_txt}; {choreo_desc}",
         "hero_object": hero,
-        "supporting_objects": ["distant cardstock skyline", "layered paper horizon clouds"],
+        "primary_subjects": prim,
+        "supporting_objects": supp,
+        "interaction_logic": logic_txt,
+        "continuity_motif": motif,
         "palette": pal,
         "back_to_front_layers": layers,
         "image_prompt": _clean_prompt_text(img_prompt),
@@ -450,8 +508,9 @@ def direct_papercut_stopmotion_plan(
     title: str = "",
     max_duration_sec: Optional[float] = None,
     dry_run: bool = False,
+    enable_stat_stamps: bool = False,
 ) -> Dict[str, Any]:
-    """Generates and validates a complete 2.5D nested papercut stop-motion diorama plan."""
+    """Generates and validates a complete 2.5D multi-subject story papercut stop-motion plan (v3)."""
     beats = segment_transcript_into_beats(transcript_segments, max_duration_sec=max_duration_sec)
     duration = float(beats[-1]["end"])
     image_spec = IMAGE_PROMPT_SPEC_PATH.read_text(encoding="utf-8")
@@ -472,6 +531,7 @@ def direct_papercut_stopmotion_plan(
 
         gw = get_global_gateway()
         chunk_size = 8
+        prev_continuity_motif = ""
         for start_i in range(0, len(beats), chunk_size):
             batch = beats[start_i : start_i + chunk_size]
             user_payload = {
@@ -479,6 +539,7 @@ def direct_papercut_stopmotion_plan(
                 "episode_title": title or run_id,
                 "total_episode_beats": len(beats),
                 "batch_range": f"{start_i}..{start_i + len(batch) - 1}",
+                "previous_continuity_motif": prev_continuity_motif or None,
                 "beats": [
                     {
                         "idx": b["idx"],
@@ -504,11 +565,13 @@ def direct_papercut_stopmotion_plan(
                     continue
                 target_idx = int(item.get("idx")) if isinstance(item.get("idx"), int) else (start_i + pos_i)
                 raw_by_idx[target_idx] = item
+                if item.get("continuity_motif"):
+                    prev_continuity_motif = str(item.get("continuity_motif")).strip()
 
     directed_scenes: List[Dict[str, Any]] = []
     used_heroes: set[str] = set()
-    prev_mech: str = ""
-    max_stamps = max(2, int(round(len(beats) * 0.28))) if len(beats) >= 6 else (1 if len(beats) >= 3 else 0)
+    prev_choreo: str = ""
+    max_stamps = max(2, int(round(len(beats) * 0.28))) if (enable_stat_stamps and len(beats) >= 6) else (1 if (enable_stat_stamps and len(beats) >= 3) else 0)
     stamps_assigned = 0
     last_stamp_idx = -3
 
@@ -518,27 +581,43 @@ def direct_papercut_stopmotion_plan(
 
         hero = str(llm_sc.get("hero_object") or fallback_sc["hero_object"]).strip()
         if hero.lower() in used_heroes:
-            hero = f"{hero} (variant {idx + 1})"
+            hero = f"{hero} — {beat['scene_id']}"
         used_heroes.add(hero.lower())
 
+        prim_raw = llm_sc.get("primary_subjects")
+        primary_subjects = (
+            [str(s).strip() for s in prim_raw[:3] if str(s).strip()]
+            if isinstance(prim_raw, list) and len(prim_raw) >= 2
+            else fallback_sc["primary_subjects"]
+        )
         supp_raw = llm_sc.get("supporting_objects")
-        supp = [str(s).strip() for s in supp_raw[:3] if str(s).strip()] if isinstance(supp_raw, list) else fallback_sc["supporting_objects"]
+        supp = (
+            [str(s).strip() for s in supp_raw[:5] if str(s).strip()]
+            if isinstance(supp_raw, list) and supp_raw
+            else fallback_sc["supporting_objects"]
+        )
         layers_raw = llm_sc.get("back_to_front_layers")
-        layers = [str(x).strip() for x in layers_raw[:3] if str(x).strip()] if isinstance(layers_raw, list) else fallback_sc["back_to_front_layers"]
+        layers = (
+            [str(x).strip() for x in layers_raw[:4] if str(x).strip()]
+            if isinstance(layers_raw, list) and len(layers_raw) >= 3
+            else fallback_sc["back_to_front_layers"]
+        )
         palette = str(llm_sc.get("palette") or fallback_sc["palette"]).strip()
+        interaction_logic = str(llm_sc.get("interaction_logic") or fallback_sc["interaction_logic"]).strip()
+        continuity_motif = str(llm_sc.get("continuity_motif") or fallback_sc["continuity_motif"]).strip()
 
-        mech_family = str(llm_sc.get("mechanism_family") or fallback_sc["mechanism_family"]).strip()
-        if mech_family == prev_mech or not mech_family:
-            alt_idx = (idx + 1) % len(_MECHANISM_FAMILIES)
-            mech_family, default_mech_desc = _MECHANISM_FAMILIES[alt_idx]
+        choreo_mode = str(llm_sc.get("choreography_mode") or fallback_sc["choreography_mode"]).strip()
+        if choreo_mode == prev_choreo or not choreo_mode:
+            alt_idx = (idx + 1) % len(_STORY_CHOREOGRAPHY_MODES)
+            choreo_mode, default_story_action = _STORY_CHOREOGRAPHY_MODES[alt_idx]
         else:
-            default_mech_desc = fallback_sc["mechanism_desc"]
-        prev_mech = mech_family
-        mech_desc = str(llm_sc.get("mechanism_desc") or default_mech_desc).strip()
+            default_story_action = fallback_sc["story_action"]
+        prev_choreo = choreo_mode
+        story_action = str(llm_sc.get("story_action") or default_story_action).strip()
 
         raw_img_prompt = str(llm_sc.get("image_prompt") or fallback_sc["image_prompt"]).strip()
         if not any(tok in raw_img_prompt.lower() for tok in ("cardstock", "paper", "kraft", "papercut")):
-            raw_img_prompt = f"Wide 16:9 2.5D nested layered papercut cardstock diorama: {raw_img_prompt}"
+            raw_img_prompt = f"Wide 16:9 2.5D multi-plane layered papercut cardstock diorama: {raw_img_prompt}"
         img_prompt = _clean_prompt_text(raw_img_prompt)
 
         raw_vid_p = str(llm_sc.get("video_prompt") or "").strip()
@@ -550,10 +629,10 @@ def direct_papercut_stopmotion_plan(
         ):
             vid_prompt = raw_vid_p
         else:
-            vid_prompt = _render_video_prompt(layers, video_template, mechanism_desc=mech_desc)
+            vid_prompt = _render_video_prompt(layers, video_template, story_action=story_action)
 
         stat_callout: Optional[str] = None
-        if stamps_assigned < max_stamps and (idx - last_stamp_idx) >= 2:
+        if enable_stat_stamps and stamps_assigned < max_stamps and (idx - last_stamp_idx) >= 2:
             raw_stat = llm_sc.get("stat_callout")
             cand_stat = str(raw_stat).strip() if raw_stat else _extract_grounded_stat_callout(beat["narration"], claims_summary)
             if cand_stat and cand_stat.lower() not in ("none", "null"):
@@ -562,6 +641,7 @@ def direct_papercut_stopmotion_plan(
                 last_stamp_idx = idx
 
         cam_meta = _CAMERA_METADATA_CYCLE[idx % len(_CAMERA_METADATA_CYCLE)]
+        depth_motion = _DEPTH_MOTION_CYCLE[idx % len(_DEPTH_MOTION_CYCLE)]
         trans_type = _TRANSITION_CYCLE[idx % len(_TRANSITION_CYCLE)]
         sc_id = beat["scene_id"]
 
@@ -575,9 +655,13 @@ def direct_papercut_stopmotion_plan(
             "narration": beat["narration"],
             "headline": hero[:42],
             "hero_object": hero,
+            "primary_subjects": primary_subjects,
             "supporting_objects": supp,
-            "mechanism_family": mech_family,
-            "mechanism_desc": mech_desc,
+            "interaction_logic": interaction_logic,
+            "continuity_motif": continuity_motif,
+            "choreography_mode": choreo_mode,
+            "story_action": story_action,
+            "depth_motion": depth_motion,
             "stat_callout": stat_callout,
             "transition_type": trans_type,
             "palette": palette,
@@ -612,7 +696,7 @@ def direct_papercut_stopmotion_plan(
         })
 
     plan: Dict[str, Any] = {
-        "schema_version": "papercut_stopmotion.v2",
+        "schema_version": "papercut_stopmotion.v3",
         "engine": "papercut_stopmotion",
         "run_id": run_id,
         "episode_id": run_id,
@@ -621,8 +705,8 @@ def direct_papercut_stopmotion_plan(
         "audio": str(audio_path),
         "duration": round(duration, 3),
         "max_duration_cap_sec": max_duration_sec,
-        "stopmotion_fps": 12,
-        "enable_stat_stamps": True,
+        "stopmotion_fps": 8,
+        "enable_stat_stamps": bool(enable_stat_stamps),
         "vignette_strength": 0.58,
         "blink_transition_frames": 2,
         "total_scenes": len(directed_scenes),

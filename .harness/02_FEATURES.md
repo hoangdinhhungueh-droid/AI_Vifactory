@@ -16,7 +16,7 @@
   2. Gọi `ModelGateway.call_llm` với system spec tách rời tại `config/prompts/papertrails_director.md` (Rule 132/128).
   3. Cắt shot nhịp `2.0s–5.0s` trên đúng ranh giới chỉ mục từ (`word_start_idx..word_end_idx`), phủ 100% không hở khoảng thời gian.
   4. Chọn ngữ nghĩa trên toàn bộ **35 Paper Props** (`hanko-stamp`, `brass-caliper`, `forensic-loupe`, `courthouse`, `gavel`, `ledger`, `container`, `vault`, `scale`, `contract`, `megaphone`, `briefcase`, `shield` + 22 props gốc) và **5 Biomes** (`heartland`, `pinewood`, `desert`, `snow`, `blossom`), cấm lặp `prop` hoặc cặp `(biome, prop)` hoặc `camera` liền kề (kể cả khi chia shot dài).
-  5. Hỗ trợ tùy chọn `max_duration_sec` trên Papertrails (`_run_papertrails_voice_first_director` cắt âm thanh/ASR an toàn) và xuất `"stopMotionFps": 7.5`; chỉ sử dụng camera động học (`push`, `orbit`, `crane`, `low`), làm sạch tiêu đề theo Rule 136 (zero `B1_L01` leak), gắn `note` cards S02 (`>= 25%`, tối thiểu `20%`) bản địa hóa, bảng màu lưu trữ (`#7d342b`) + `foley_cues` + `audit_papertrails_timeline_antipatterns` fail-closed.
+  5. Chỉ sử dụng camera động học liên tục phi tuyến (`push`, `orbit`, `crane`, `low` với `easeInOutCubic`/`smooth` trong `motion.js`); làm sạch tiêu đề theo Rule 136 (zero `B1_L01` leak); bắt buộc gắn `note` cards từ số liệu S02 thật (`>= 25%` số shot, tối thiểu `20%` tại gate fail-closed) bằng ngôn ngữ bản địa (`KR`/`EN`/`JA`/`VN`); dùng bảng màu lưu trữ (`#7d342b` thay tím neon); đính kèm **Contact-Frame Timing Sheet (`±2f`)** + `foley_cues` và chạy cổng `audit_papertrails_timeline_antipatterns` fail-closed.
 
 ---
 
@@ -27,9 +27,9 @@
 - **Input Contract**: `timeline.json` (`1920x1080`, `stageMode: "forensic_desk"`) & `voice_narration.mp3` (EBU R128 normalized)
 - **Output Contract**: `stills/*.png` + `stills/hg3_visual_audit.json` (Mắt Thần HG3 Gate) + `master_papertrails.mp4` (`1920x1080`, `vox`, `15->30fps CFR`, `jpeg` pipe, `2 workers`, H.264/AAC)
 - **Logic cốt lõi**:
-  1. Sân khấu **Vox 3D Forensic Paper Desk** (`forensic_desk.js`) sử dụng mặt bàn hồ sơ lưu trữ (`#b89c74` / `BEAT_STUDIO_MOOD`), **thu hẹp `JOURNEY_STEP_X = 2.85` (độ lệch `z` đan xen, hiển thị `<= 4` trạm kế cận)** để các bảng hồ sơ trước/sau chồng mép vật lý liên hoàn và nối khít bằng chỉ đỏ/băng keo.
-  2. `print_textures.js` & `props.js` dựng **4 tầng Z-depth bật nối tiếp** (`mountOverlappingLayers`, `layerStepEnter`: báo nền → bảng minh họa/biểu đồ → mảnh cắt phụ chồng mép + kẹp giấy → con dấu sáp đỏ đập khớp).
-  3. **Động cơ Giật Stop-Motion (`stopMotionFps: 7.5`)**: `index.js` lượng tử hóa toàn bộ `camera`, `props`, và thẻ/tag HUD bằng `quantizeTime`/`quantizeProgress` (giữ phụ đề karaoke bám mượt 0ms drift audio) và rút camera whip chuyển trạm về `0.20s` (`snappyWhip`).
+  1. Sân khấu **Vox 3D Forensic Paper Desk** (`forensic_desk.js`) sử dụng mặt bàn hồ sơ lưu trữ ấm sáng ban ngày (`#b89c74` / 5 `DESK_PALETTES`, `BEAT_STUDIO_MOOD` cân bằng không tối đen không cháy trắng), chồng hồ sơ giấy đa lớp, ghim đồng & sợi chỉ đỏ nối bằng chứng (`H4_TETHER`).
+  2. `print_textures.js` tạo Dynamic Canvas2D Print Textures in tiêu đề cảnh, nguồn báo, ảnh minh họa cắt dán và con số kiểm chứng từ `timeline.json` trực tiếp lên mặt 3D kèm font CJK (`Noto Sans CJK KR`/`JP`).
+  3. Camera 3D giữ **Side-Aware Card Framing** (dịch tâm chiếu sang phía đối diện khi có Note Card để không che prop), nâng góc `low`, `closeExposure: 0.94`, và nhịp động học `motion.js`.
   4. Chạy `--stills-only` kết xuất 12 ảnh PNG đại diện (`quality=vox`), sau đó **Mắt Thần HG3 (`audit_hg3_stills`)** tự động kiểm định fail-closed từng khung hình (chặn tối đen `crushed_black_pct <= 18%`, `mean_luma >= 78`, `top30_luma >= 45`; chặn cháy trắng `blown_white_pct <= 16%`, `mean_luma <= 208`; kiểm dải tương phản & chi tiết cạnh) và xuất `hg3_visual_audit.json` trước khi cho phép `render_parallel.mjs`.
 
 ---
@@ -56,13 +56,13 @@
 
 ---
 
-### [FT-401] 2.5D Nested Exploded Papercut Stop-Motion Director (`papercut_stopmotion` Track V2)
+### [FT-401] 2.5D Multi-Subject Story Papercut Stop-Motion Director (`papercut_stopmotion` Track V3)
 - **Trạng thái**: `ACTIVE`
 - **File Code**: `app/services/papercut_director.py`, `stages/s05_director_plan.py`, `config/prompts/papercut_stopmotion_image.md`, `config/prompts/papercut_stopmotion_video.md`, `config/presets/papercut_stopmotion.yaml`
 - **Hàm/Service**: `segment_transcript_into_beats`, `direct_papercut_stopmotion_plan`, `audit_papercut_plan`, `write_papercut_outputs`, `_run_papercut_stopmotion_director`
 - **Input Contract**: `S09` audio + real `faster-whisper`/`WordBoundary` timestamps (`--max-duration` optional pilot cap), `S02` grounding claims, `S03` script
-- **Output Contract**: `papercut_plan.json` (`v2`), `flow_video_manifest.json`, `bulk_image_prompts.txt`, `director_plan.json`, `s05_director_plan/artifact.json`
-- **Logic cốt lõi**: Phân đoạn nhịp nhanh thuận chiều (`2.2s–3.9s`, khớp clip Flow `4.03s` không rewind); thiết kế diorama **lồng lớp phân rã cơ học** (vỏ tách đôi, bánh răng giấy lồng nhau, chỉ đỏ căng nối, nén bung lớp) luân phiên 7 họ `mechanism_family`; gắn `stat_callout` thật từ S02/S03 ở 20–30% cảnh đỉnh; 0% chữ/khung viền/mặt bàn trong prompt Flow.
+- **Output Contract**: `papercut_plan.json` (`v3`), `flow_video_manifest.json`, `bulk_image_prompts.txt`, `director_plan.json`, `s05_director_plan/artifact.json`
+- **Logic cốt lõi**: Phân đoạn nhịp nhanh thuận chiều (`2.4s–3.85s`, khớp clip Flow `4.03s` không rewind); đạo diễn thế giới giấy cắt 4 tầng chiều sâu Z-depth với **2–3 chủ thể tương tác & 3–5 vật thể phụ trợ gắn nhân quả câu chuyện** (`interaction_logic`, `continuity_motif`, 6 `choreography_mode` luân phiên, Zero clockwork-box clichés, Zero text/desk).
 
 ---
 
@@ -86,13 +86,13 @@
 
 ---
 
-### [FT-404] Clean Forward-Only 12fps Stop-Motion + Stat Stamps + Whip/Flash + 3-Hit Foley Assembler
+### [FT-404] Snappy 8fps Forward-Only Stop-Motion + Stepped Depth Reframe + Whip/Flash + 3-Hit Foley Assembler
 - **Trạng thái**: `ACTIVE`
 - **File Code**: `app/services/papercut_assembler.py`, `stages/s10_render.py`, `stages/s11_qc.py`
 - **Hàm/Service**: `assemble_papercut_stopmotion_video`, `_render_stat_stamp_png`, `_render_torn_wipe_strip_png`, `_synthesize_doc_pulse_bed_wav`, `_build_ground_truth_chapters`, `_encode_normalized_aac`
-- **Input Contract**: `clip_*.mp4`, `papercut_plan.json`, `voice_narration.mp3` (`burn_subtitles: false` mặc định, `enable_stat_stamps: true`)
-- **Output Contract**: `10_render/final.mp4` (`1920x1080`, `30fps` CFR mang nhịp `12fps` on-twos, `-16.0 LUFS`, `<= -2.0 dBTP`), `10_render/chapters.txt`, `remotion_props.json`
-- **Logic cốt lõi**: Chạy thuận chiều 100% không rewind (forward `setpts <= 1.38x`), giảm nhịp xuống `12fps` on-twos kèm tăng nét cạnh giấy, xoay vòng chuyển cảnh xé giấy `whip_left/whip_right`, `paper_flash`, và `blink_cut`, đóng tem số liệu `stat_callout` bằng PIL cho `20–30%` cảnh đỉnh, trộn 3 nhịp Foley giấy/cơ khí mỗi cảnh + nền nhịp documentary pulse trước EBU R128.
+- **Input Contract**: `clip_*.mp4`, `papercut_plan.json` (`v3`), `voice_narration.mp3` (`burn_subtitles: false`, `enable_stat_stamps: false` mặc định)
+- **Output Contract**: `10_render/final.mp4` (`1920x1080`, `30fps` CFR mang nhịp `8fps` giật stop-motion, `-16.0 LUFS`, `<= -2.0 dBTP`), `10_render/chapters.txt`, `remotion_props.json`
+- **Logic cốt lõi**: Chạy thuận chiều 100% không rewind (ép tốc bứt gọn `setpts >= 0.84x` khi clip dài, cấm làm chậm `1.38x`), lượng tử hóa về **`8fps`** kèm nét cạnh giấy (`unsharp`), áp dụng **stepped 2.5D depth reframe** (`step_zoom_in`, `step_zoom_out`, `step_drift_right/left` via `zoompan`/`crop`), chuyển cảnh xé giấy `whip_left/whip_right` (lượng tử `8fps`), `paper_flash`, và `blink_cut`, trộn 3 nhịp Foley giấy/cơ khí + nền documentary pulse trước EBU R128.
 
 ---
 

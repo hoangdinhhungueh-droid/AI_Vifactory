@@ -1,5 +1,5 @@
 name: papercut_stopmotion
-description: "2.5D Nested Exploded Papercut Stop-Motion Track (12fps On-Twos, Forward-Only Flow I2V, Whip/Tear Cuts, Stat Stamps, Multi-Hit Foley)"
+description: "2.5D Multi-Subject Story Papercut Stop-Motion Engine v3 (8fps Stepped Cadence, 4-Plane Z-Depth Relief, Stepped Tactile Wipes & Depth Reframe)"
 visual_style: papercut_stopmotion
 aspect: "16:9"
 resolution:
@@ -14,26 +14,29 @@ narration:
   word_budget:
     min: 95
     max: 760
+beat_duration_min_s: 2.4
+beat_duration_max_s: 3.85
+max_supporting_objects: 5
 beats:
   - id: cold_strike
     share: 0.15
-    intent: "Exploded catalyst diorama revealing hidden systemic trap cleanly"
+    intent: "Sculptural multi-subject cardstock hook establishing crisis and causal stakes immediately"
   - id: false_narrative
     share: 0.20
-    intent: "Unfolding nested paper illusion vs brittle supporting structure"
+    intent: "Multi-plane paper metaphor contrasting reassuring facade against fragile underlying structure"
   - id: paper_trail
     share: 0.30
-    intent: "Red-thread & nested gear dissection of causal evidence"
+    intent: "Interlocking 2.5D ensemble showing causal chain, transfers, and institutional exposure"
   - id: smoking_gun
     share: 0.20
-    intent: "Caliper collapse & cascading inner fallout revelation"
+    intent: "Structural weight-shift, fracture, or wave encroachment exposing the hidden flaw"
   - id: modern_mirror
     share: 0.15
-    intent: "Exposed cross-section aftermath & clean editorial closure"
+    intent: "Resolved multi-plane aftermath diorama and lasting cautionary visual closure"
 image_model: nano_banana_2
 video_model: omni
-stopmotion_fps: 12
-enable_stat_stamps: true
+stopmotion_fps: 8
+enable_stat_stamps: false
 burn_subtitles: false
 vignette_strength: 0.58
 blink_transition_frames: 2
