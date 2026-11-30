@@ -64,7 +64,8 @@
 - **Test File**: `tests/unit/test_papercut_stopmotion.py`
 - **Lệnh chạy kiểm thử (CLI)**:
   - Unit Test: `pytest -v tests/unit/test_papercut_stopmotion.py`
-  - Pilot Live 60s: `python -m orchestrator.run_pipeline --run-id KR_EP0011_papercut_pilot60 --preset papercut_stopmotion --max-duration 60 --from s05_director_plan --to s11_qc --auto`
+  - Pilot Live Reference Run: `python -m orchestrator.run_pipeline --run-id <MARKET>_EP<NNNN>_<slug> --preset papercut_stopmotion --max-duration 60 --from s05_director_plan --to s11_qc --auto`
+  - Git Milestone Tags: `papercut-older-v1` (`07c0253`), `papercut-gold-v3` (`f580261`)
 - **Tiêu chuẩn Gherkin**:
   - `Given`: Preset `papercut_stopmotion`, transcript Whisper có giới hạn `--max-duration 60`, và các clip video hợp lệ kèm WAV thoại thật.
   - `When`: Gọi `load_preset("papercut_stopmotion")`, `segment_transcript_into_beats(..., max_duration_sec=60.0)`, `direct_papercut_stopmotion_plan(..., dry_run=True)`, `audit_papercut_plan()`, và `assemble_papercut_stopmotion_video()`.

@@ -37,34 +37,155 @@ def _probe_clip_duration(ffmpeg_bin: str, clip_path: Path) -> float:
     raise RuntimeError(f"Could not measure duration for clip '{clip_path}' via ffmpeg={ffmpeg_bin}")
 
 
+# [PAPERCUT-V3.1] Systemic edge-safety, watermark delogo & exposure constants (cross-EP, cross-market)
+_WATERMARK_SAFE_OVERSCAN_RATIO = 0.97
+_LUMA_FLOOR_TARGET = 76.0
+
+
+def _trim_chapter_title(raw_title: str, max_len: int = 48) -> str:
+    txt = " ".join(str(raw_title or "").split()).strip(" ,.;:-")
+    if len(txt) <= max_len:
+        return txt
+    cut = txt[:max_len].rsplit(" ", 1)[0].strip(" ,.;:-")
+    return cut if len(cut) >= 6 else txt[:max_len].strip(" ,.;:-")
+
+
+def _estimate_clip_luma(ffmpeg_bin: str, clip_path: Path, sample_sec: float = 0.6) -> Optional[float]:
+    """[PAPERCUT-V3.1] Samples mean Y luminance from a settled mid/late clip frame (zero temp files)."""
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-y",
+                "-ss",
+                f"{max(0.0, float(sample_sec)):.2f}",
+                "-i",
+                str(clip_path),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=160:90",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                "-",
+            ],
+            capture_output=True,
+            timeout=15,
+        )
+        raw = proc.stdout or b""
+        if proc.returncode == 0 and raw:
+            return round(sum(raw) / float(len(raw)), 2)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.debug("[papercut_assembler] Luma probe skipped for '%s': %s", clip_path.name, exc)
+    return None
+
+
+def _detect_corner_watermark_delogo(
+    ffmpeg_bin: str,
+    clip_path: Path,
+    sample_sec: float = 1.6,
+) -> Optional[str]:
+    """[PAPERCUT-V3.1] Detects compact Flow/AI 4-point star or corner badge at 1080p and returns an exact delogo filter."""
+    try:
+        import numpy as np
+
+        proc = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-y",
+                "-ss",
+                f"{max(0.0, float(sample_sec)):.2f}",
+                "-i",
+                str(clip_path),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                "-",
+            ],
+            capture_output=True,
+            timeout=15,
+        )
+        raw = proc.stdout or b""
+        if proc.returncode != 0 or len(raw) != 1280 * 720:
+            return None
+
+        arr = np.frombuffer(raw, dtype=np.uint8).reshape((720, 1280)).astype(float)
+        # Inspect canonical bottom-right badge band: rel_x in [0.87..0.985], rel_y in [0.79..0.98]
+        x0, y0 = 1114, 568
+        patch = arr[y0:716, x0:1272]
+        rad = 19
+        yy, xx = np.mgrid[-rad : rad + 1, -rad : rad + 1]
+        astroid = (np.abs(xx) ** 0.55 + np.abs(yy) ** 0.55) <= (rad ** 0.55)
+        kern = np.where(astroid, 1.0, -0.35)
+        kern = kern - kern.mean()
+        kern /= float(np.linalg.norm(kern)) + 1e-8
+
+        sub = np.lib.stride_tricks.sliding_window_view(patch, kern.shape)
+        sub_z = sub - sub.mean(axis=(2, 3), keepdims=True)
+        norms = np.sqrt((sub_z ** 2).sum(axis=(2, 3))) + 1e-6
+        score_map = (sub_z * kern).sum(axis=(2, 3)) / norms
+
+        my, mx = np.unravel_index(np.argmax(score_map), score_map.shape)
+        best_corr = float(score_map[my, mx])
+        cx720 = x0 + int(mx) + rad
+        cy720 = y0 + int(my) + rad
+
+        # Accept strong 4-point star correlation OR bright isolated corner rectangle (test/UI badges)
+        box_patch = patch[int(my) : int(my) + 2 * rad + 1, int(mx) : int(mx) + 2 * rad + 1]
+        center_contrast = float(box_patch[rad - 5 : rad + 6, rad - 5 : rad + 6].mean() - np.percentile(box_patch, 25))
+        if best_corr < 0.43 or center_contrast < 10.0:
+            return None
+
+        # Map exact 720p center -> post-0.97-crop 1080p coordinates (`crop` shrinks toward center by 0.97)
+        s_scale = 1.5 / _WATERMARK_SAFE_OVERSCAN_RATIO
+        cx1080 = int(round(960.0 + (cx720 * 1.5 - 960.0) * (1.0 / _WATERMARK_SAFE_OVERSCAN_RATIO)))
+        cy1080 = int(round(540.0 + (cy720 * 1.5 - 540.0) * (1.0 / _WATERMARK_SAFE_OVERSCAN_RATIO)))
+        bw = int(round(58 * s_scale))
+        bh = int(round(58 * s_scale))
+        bx = max(2, min(1920 - bw - 2, cx1080 - bw // 2))
+        by = max(2, min(1080 - bh - 2, cy1080 - bh // 2))
+        return f"delogo=x={bx}:y={by}:w={bw}:h={bh}"
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        logger.debug("[papercut_assembler] Watermark probe skipped for '%s': %s", clip_path.name, exc)
+    return None
+
+
 def _build_ground_truth_chapters(
     scenes_meta: List[Dict[str, Any]],
     total_dur: float,
 ) -> List[str]:
-    """Builds YouTube chapter timestamps strictly bounded within [0, total_dur)."""
+    """[PAPERCUT-V3.1] Builds YouTube chapter timestamps strictly bounded within [0, total_dur) using clean whole-word localized labels."""
     if not scenes_meta or total_dur <= 1.0:
         return ["00:00 - Intro"]
 
-    anchors: List[tuple[float, str]] = [
-        (0.0, str(scenes_meta[0].get("headline") or scenes_meta[0].get("hero_object") or "Intro"))
-    ]
+    def _pick_label(sc: Dict[str, Any], default_txt: str) -> str:
+        raw = str(sc.get("chapter_title") or sc.get("headline") or sc.get("hero_object") or default_txt).strip()
+        return _trim_chapter_title(raw, 48) or default_txt
+
+    anchors: List[tuple[float, str]] = [(0.0, _pick_label(scenes_meta[0], "Intro"))]
     last_t = 0.0
     step = max(1, len(scenes_meta) // 4)
     for idx in range(step, len(scenes_meta), step):
         sc = scenes_meta[idx]
         t_s = float(sc.get("start") or 0.0)
         if t_s >= last_t + 10.0 and t_s <= total_dur - 4.0:
-            label = str(sc.get("headline") or sc.get("hero_object") or f"Part {len(anchors) + 1}").strip()
-            anchors.append((t_s, label[:48]))
+            anchors.append((t_s, _pick_label(sc, f"Part {len(anchors) + 1}")))
             last_t = t_s
 
     if len(anchors) < 3 and len(scenes_meta) >= 3:
-        anchors = [(0.0, str(scenes_meta[0].get("headline") or "Part 1")[:48])]
+        anchors = [(0.0, _pick_label(scenes_meta[0], "Part 1"))]
         for frac in (0.35, 0.70):
             cand_t = round(total_dur * frac, 1)
             sc_idx = min(len(scenes_meta) - 1, int(len(scenes_meta) * frac))
             if cand_t - anchors[-1][0] >= 10.0 and cand_t < total_dur - 3.0:
-                anchors.append((cand_t, str(scenes_meta[sc_idx].get("headline") or f"Section {len(anchors) + 1}")[:48]))
+                anchors.append((cand_t, _pick_label(scenes_meta[sc_idx], f"Section {len(anchors) + 1}")))
 
     lines: List[str] = []
     for t_s, title in anchors:
@@ -248,11 +369,16 @@ def assemble_papercut_stopmotion_video(
     normalized_clips: List[Path] = []
     cum_start = 0.0
     foley_cues: List[Dict[str, Any]] = []
+    luma_corrected: List[Dict[str, Any]] = []
+    delogo_cleaned_scenes: List[int] = []
 
     try:
         for idx, (clip, raw_dur) in enumerate(zip(clip_paths, scene_durations)):
             target_sec = max(0.5, float(raw_dur))
             clip_dur = _probe_clip_duration(ffmpeg_bin, Path(clip))
+            probe_t = min(max(0.4, clip_dur * 0.65), max(0.4, clip_dur - 0.35))
+            mean_luma = _estimate_clip_luma(ffmpeg_bin, Path(clip), sample_sec=probe_t)
+            delogo_filter = _detect_corner_watermark_delogo(ffmpeg_bin, Path(clip), sample_sec=probe_t)
             seg_mp4 = work_dir / f"beat_{idx:03d}.mp4"
             temp_files.append(seg_mp4)
 
@@ -269,11 +395,16 @@ def assemble_papercut_stopmotion_video(
                 pts_scale = min(1.06, target_sec / clip_dur)
 
             n_steps = max(4, int(round(target_sec * sm_fps)))
+            # [PAPERCUT-V3.1] Light 0.97 border cleanup + surgical corner watermark delogo BEFORE depth reframe
             src_steps: List[str] = [
+                f"crop=w=trunc(iw*{_WATERMARK_SAFE_OVERSCAN_RATIO}/2)*2:h=trunc(ih*{_WATERMARK_SAFE_OVERSCAN_RATIO}/2)*2:x=(iw-ow)/2:y=(ih-oh)/2",
                 "scale=1920:1080:force_original_aspect_ratio=increase",
                 "crop=1920:1080",
-                "unsharp=3:3:0.40:3:3:0.0",
             ]
+            if delogo_filter:
+                src_steps.append(delogo_filter)
+                delogo_cleaned_scenes.append(idx)
+            src_steps.append("unsharp=3:3:0.40:3:3:0.0")
             if abs(pts_scale - 1.0) > 0.01:
                 src_steps.append(f"setpts={pts_scale:.4f}*PTS")
 
@@ -320,6 +451,11 @@ def assemble_papercut_stopmotion_video(
                 prep_chain = f"[0:v]{','.join(src_steps)}[base]"
 
             post_steps: List[str] = []
+            # [PAPERCUT-V3.1] Adaptive Luma Exposure Guard lifts under-lit dark dioramas without clipping highlights
+            if mean_luma is not None and mean_luma < _LUMA_FLOOR_TARGET:
+                lift_b = round(min(0.065, max(0.025, (_LUMA_FLOOR_TARGET - mean_luma) / 420.0)), 3)
+                post_steps.append(f"eq=gamma=1.18:brightness={lift_b:.3f}:contrast=1.04")
+                luma_corrected.append({"scene_idx": idx, "raw_luma": mean_luma, "brightness_lift": lift_b})
             if vig_filter:
                 post_steps.append(vig_filter)
             # Stepped studio lamp micro-breath synced to stopmotion_fps + subtle cardstock tooth
@@ -553,6 +689,9 @@ def assemble_papercut_stopmotion_video(
             "duration_in_frames": int(round(total_dur * fps)),
             "fps": fps,
             "stopmotion_fps": sm_fps,
+            "watermark_overscan_ratio": _WATERMARK_SAFE_OVERSCAN_RATIO,
+            "delogo_cleaned_scenes": delogo_cleaned_scenes,
+            "luma_corrected_scenes": luma_corrected,
             "foley_cue_count": len(foley_cues),
             "size_bytes": final_output.stat().st_size,
             "loudness": measured,

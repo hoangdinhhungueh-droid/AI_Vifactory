@@ -1,5 +1,5 @@
 name: papercut_stopmotion
-description: "2.5D Multi-Subject Story Papercut Stop-Motion Engine v3 (8fps Stepped Cadence, 4-Plane Z-Depth Relief, Stepped Tactile Wipes & Depth Reframe)"
+description: "2.5D Multi-Subject Story Papercut Stop-Motion Engine v3.1 (Chunked Zero-Fallback Director, 8fps Stepped Cadence, Surgical Watermark Delogo, Adaptive Exposure Guard, Localized Chapters)"
 visual_style: papercut_stopmotion
 aspect: "16:9"
 resolution:

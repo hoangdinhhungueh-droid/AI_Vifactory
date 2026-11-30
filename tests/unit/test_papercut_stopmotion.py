@@ -395,3 +395,139 @@ def test_papercut_assembler_pingpong_avoids_freeze_on_short_clips(tmp_path: Path
         timeout=15,
     )
     assert tail_frame.exists() and tail_frame.stat().st_size > 1000
+
+
+def test_papercut_v31_domain_agnostic_chapters_and_multimarket_stats(tmp_path: Path) -> None:
+    """[PAPERCUT-V3.1] Verifies domain-neutral fallbacks on non-finance topics, whole-word chapters, and multi-market stats."""
+    from app.services.papercut_director import (
+        _extract_grounded_stat_callout,
+        _truncate_whole_words,
+        direct_papercut_stopmotion_plan,
+    )
+
+    tech_segs = [
+        {"start": 0.0, "end": 3.0, "text": "Semiconductor fabs raced to build two nanometer extreme ultraviolet lithography lines."},
+        {"start": 3.0, "end": 6.2, "text": "Press reports warned that cooling water supply bottlenecks threatened fabrication output."},
+        {"start": 6.2, "end": 9.4, "text": "An internal audit uncovered hidden thermal drift inside three cleanroom chambers."},
+    ]
+    audio_path = tmp_path / "tech_voice.mp3"
+    audio_path.write_bytes(b"ID3" + b"\x00" * 256)
+
+    plan = direct_papercut_stopmotion_plan(
+        run_id="EN_EP0099_chip_water",
+        transcript_segments=tech_segs,
+        audio_path=audio_path,
+        market="EN",
+        title="Lithography Bottleneck",
+        dry_run=True,
+    )
+    assert plan["engine_version"] == "3.1"
+    assert plan["fallback_scenes"] == len(plan["scenes"])
+    for sc in plan["scenes"]:
+        assert sc["generation_source"] == "deterministic_fallback"
+        # No banking/gold bullion finance bias in fallback diorama props
+        joined = f"{sc['hero_object']} {sc['image_prompt']}".lower()
+        assert "bullion" not in joined
+        assert "bank building" not in joined
+        # Whole-word chapter title (never ending with mid-word trailing hyphen)
+        assert sc["chapter_title"] and not sc["chapter_title"].endswith("-")
+
+    assert _truncate_whole_words("Cardstock counting-vault disgorging a ten-trillion ingot", 44) == "Cardstock counting-vault disgorging a"
+    assert _extract_grounded_stat_callout("Ngân sách tăng 15 tỷ đồng", []) == "15tỷ"
+    assert _extract_grounded_stat_callout("売上高は30億円に達した", []) == "30億円"
+    assert _extract_grounded_stat_callout("Capital outflow hit $4.5B last quarter", []) == "$4.5B"
+    assert _extract_grounded_stat_callout("약 10조원 규모", []) == "10조원"
+
+
+def test_papercut_v31_watermark_crop_and_luma_exposure_guard(tmp_path: Path) -> None:
+    """[PAPERCUT-V3.1] Proves surgical 4-point star delogo scrubs Flow/AI marks without cropping scene framing and lifts dark clips."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    from app.services.papercut_assembler import assemble_papercut_stopmotion_video
+    from vox.ffmpeg_utils import get_ffmpeg_binary
+
+    ffmpeg_bin = get_ffmpeg_binary()
+    src_png = tmp_path / "dark_with_star.png"
+    im = Image.new("RGB", (1920, 1080), (24, 32, 44))
+    draw = ImageDraw.Draw(im)
+    # Draw realistic concave 4-point AI star at canonical Flow coordinate (1740, 900)
+    cx, cy, r_out, r_in = 1740, 900, 32, 9
+    star_pts = [
+        (cx, cy - r_out), (cx + r_in, cy - r_in),
+        (cx + r_out, cy), (cx + r_in, cy + r_in),
+        (cx, cy + r_out), (cx - r_in, cy + r_in),
+        (cx - r_out, cy), (cx - r_in, cy - r_in),
+    ]
+    draw.polygon(star_pts, fill=(215, 215, 215))
+    im.save(str(src_png))
+
+    dark_star_clip = tmp_path / "dark_with_corner_star.mp4"
+    subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-loop",
+            "1",
+            "-t",
+            "2.2",
+            "-i",
+            str(src_png),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-r",
+            "24",
+            "-pix_fmt",
+            "yuv420p",
+            str(dark_star_clip),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+
+    voice_wav = tmp_path / "voice_2s.wav"
+    subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=2.0",
+            "-c:a",
+            "pcm_s16le",
+            str(voice_wav),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+
+    out_mp4 = tmp_path / "clean_lifted.mp4"
+    chapters_txt = tmp_path / "chapters.txt"
+    res = assemble_papercut_stopmotion_video(
+        clip_paths=[dark_star_clip],
+        scene_durations=[2.0],
+        voice_path=voice_wav,
+        final_output=out_mp4,
+        chapters_output=chapters_txt,
+        scenes_meta=[{"scene_id": "SCENE_01", "start": 0.0, "end": 2.0, "chapter_title": "Bắt đầu kiểm tra", "depth_motion": "locked_hero"}],
+        vignette_strength=0.35,
+        seed=42,
+    )
+    assert res["watermark_overscan_ratio"] == 0.97
+    assert res["delogo_cleaned_scenes"] == [0]
+    assert len(res["luma_corrected_scenes"]) == 1
+    assert chapters_txt.read_text(encoding="utf-8").strip().startswith("00:00 - Bắt đầu kiểm tra")
+
+    check_jpg = tmp_path / "frame_mid.jpg"
+    subprocess.run([ffmpeg_bin, "-y", "-ss", "1.0", "-i", str(out_mp4), "-vframes", "1", str(check_jpg)], capture_output=True, check=True, timeout=15)
+    arr = np.asarray(Image.open(check_jpg).convert("RGB"))
+    # Star at (1740, 900) scaled by 1/0.97 sits near (1764, 911); delogo scrubs it cleanly (< 105 vs 215 original)
+    star_region_max = float(arr[850:975, 1695:1835].max())
+    center_luma = float(arr[300:780, 500:1420].mean())
+    assert star_region_max < 105.0, f"Corner star leaked after delogo: star_region_max={star_region_max}"
+    assert center_luma > 46.0, f"Dark scene was not lifted enough: center_luma={center_luma}"
