@@ -189,12 +189,12 @@ def segment_transcript_into_beats(
     cap_beat_s = min(max_beat_s, 3.85)
     for b in beats:
         b_words = b.get("words") or []
-        if b["duration_sec"] > max_beat_s and len(b_words) >= 4:
+        if b["duration_sec"] > max_beat_s and len(b_words) >= 3:
             chunks: List[List[Dict[str, Any]]] = [b_words]
-            while any((ch[-1]["end"] - ch[0]["start"]) > cap_beat_s and len(ch) >= 4 for ch in chunks):
+            while any((ch[-1]["end"] - ch[0]["start"]) > cap_beat_s and len(ch) >= 3 for ch in chunks):
                 next_chunks: List[List[Dict[str, Any]]] = []
                 for ch in chunks:
-                    if (ch[-1]["end"] - ch[0]["start"]) > cap_beat_s and len(ch) >= 4:
+                    if (ch[-1]["end"] - ch[0]["start"]) > cap_beat_s and len(ch) >= 3:
                         mid_i = len(ch) // 2
                         next_chunks.append(ch[:mid_i])
                         next_chunks.append(ch[mid_i:])
@@ -477,7 +477,7 @@ def _synthesize_deterministic_scene_spec(idx: int, beat: Dict[str, Any]) -> Dict
     ]
     img_prompt = (
         f"Wide 16:9 2.5D multi-plane layered papercut diorama across 4 distinct Z-depth cardstock tiers: "
-        f"far backdrop of {layers[0]}; midground featuring {supp[0]}, {supp[1]}, and {supp[2]}; "
+        f"{layers[0]}; midground featuring {supp[0]}, {supp[1]}, and {supp[2]}; "
         f"foreground interlocking ensemble where {prim[0]} connects physically with {prim[1]} — {logic_txt}; "
         f"framed at bottom corner by {supp[-1]}, recurring visual motif of {motif}. "
         f"Palette of {pal}, visible 200gsm cut paper edges, handmade glue seams, deep directional studio shadows between depth planes, "
@@ -530,7 +530,7 @@ def direct_papercut_stopmotion_plan(
         from app.services.model_gateway import get_global_gateway
 
         gw = get_global_gateway()
-        chunk_size = 8
+        chunk_size = 4
         prev_continuity_motif = ""
         for start_i in range(0, len(beats), chunk_size):
             batch = beats[start_i : start_i + chunk_size]
@@ -554,7 +554,7 @@ def direct_papercut_stopmotion_plan(
             raw_reply = gw.call_llm(
                 prompt=json.dumps(user_payload, ensure_ascii=False, indent=2),
                 system_prompt=image_spec,
-                max_tokens=4800,
+                max_tokens=6000,
                 temperature=0.4,
                 timeout=120.0,
                 fallback="gpt-6.1-sol",
