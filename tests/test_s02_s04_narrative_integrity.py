@@ -271,3 +271,16 @@ def test_dehedge_predicate_removes_kr_double_hedging():
     cleaned = dehedge_predicate(raw, market="KR")
     ok, issues = check_script_double_hedging([{"line_id": "B4_L04", "text": cleaned}], market="KR")
     assert ok, f"Expected cleaned sentence to pass double-hedging gate, got {cleaned} -> {issues}"
+
+
+def test_s04_enforces_deterministic_hook_guard_and_scope_notes():
+    """S04 prevents catch-22 S09 TTS hook overrides and clarifies RSS/preliminary scope in its prompt."""
+    root = Path(__file__).resolve().parent.parent
+    s04_src = (root / "stages" / "s04_critic_script.py").read_text(encoding="utf-8")
+    assert "det_hook_ok = bool(hook_ok)" in s04_src
+    assert 'if det_hook_ok and g_name == "hook_within_20s":' in s04_src
+    assert 'if not det_hook_ok and g_map.get("hook_within_20s") is False:' in s04_src
+
+    prompt_md = (root / "config" / "prompts" / "story_forensic" / "s04_critic_script.md").read_text(encoding="utf-8")
+    assert "deterministic_hook_ok" in prompt_md
+    assert "RSS/aggregator link" in prompt_md
