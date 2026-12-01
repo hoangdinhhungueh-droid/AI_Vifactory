@@ -446,6 +446,11 @@ def _soften_kr_reported_predicate(text: str, slot_idx: int = 0) -> str:
 
     if t.endswith(("전해졌습니다.", "보도됐습니다.", "알려졌습니다.", "설명합니다.", "제시했습니다.", "보도했습니다.", "전했습니다.", "보도합니다.", "전합니다.")):
         return t
+    # Never corrupt normative editorial questions/mandates or structural copulas into fake reported hearsay
+    if re.search(r"(?:해야|야|가려야|따져야|지켜봐야|물어야|확인해야)\s*합니다\.?$", t):
+        return t if t.endswith(".") else f"{t}."
+    if re.search(r"(?:가지|핵심|과제|쟁점|질문|이유|대목|지점|기준|요건)입니다\.?$", t):
+        return t if t.endswith(".") else f"{t}."
     h_bodo = "한 것으로 보도됐습니다." if slot_idx % 2 == 0 else "한 것으로 전해졌습니다."
     d_bodo = "된 것으로 전해졌습니다." if slot_idx % 2 == 0 else "된 것으로 보도됐습니다."
     su_bodo = "수 있는 것으로 전해졌습니다." if slot_idx % 2 == 0 else "수 있는 것으로 보도됐습니다."
@@ -1622,7 +1627,7 @@ def _render_claim_sentence(
             if role_slot == "setup":
                 tails = [f"việc {fact_clean} đã được tài liệu ghi nhận rõ.", f"{fact_clean}, đặt nền tảng ban đầu cho toàn bộ chuỗi giao dịch.", f"dữ liệu khởi đầu cho thấy {fact_clean}, mở ra diễn biến phức tạp tiếp theo.", f"{fact_clean}, tạo tiền đề cho các diễn biến tiếp theo.", f"những ghi chép mở đầu xác nhận việc {fact_clean} trước khi sự việc mở rộng."]
             elif role_slot == "mechanism":
-                tails = [f"khi xem xét chi tiết cơ chế, việc {fact_clean} được tài liệu ghi nhận cụ thể.", f"{fact_clean}, thể hiện áp lực tài chính trong giai đoạn này.", f"phân tích chuỗi dòng tiền cho thấy {fact_clean}, tạo nút thắt lớn cho thanh khoản.", f"{fact_clean}, tạo ra kẽ hở trong quản lý và giám sát.", f"theo trình tự dữ liệu công bố, {fact_clean} là mắt xích dẫn đến sai phạm."]
+                tails = [f"khi xem xét chi tiết cơ chế, việc {fact_clean} được tài liệu ghi nhận cụ thể.", f"{fact_clean}, thể hiện áp lực tài chính trong giai đoạn này.", f"phân tích chuỗi dòng tiền cho thấy {fact_clean}, tạo nút thắt lớn cho thanh khoản.", f"{fact_clean}, tạo ra kẽ hở trong quản lý và giám sát.", f"trong diễn biến của chuỗi dữ liệu công bố, {fact_clean} là mắt xích dẫn đến sai phạm."]
             elif role_slot == "crack":
                 tails = [f"ở bước ngoặt điều tra tiếp theo, hồ sơ xác định việc {fact_clean} có dấu hiệu bất thường.", f"{fact_clean}, dẫn tới các biện pháp xử lý và can thiệp từ cơ quan chức năng.", f"các ghi nhận công khai sau đó cho thấy {fact_clean}, buộc các bên phải vào cuộc.", f"{fact_clean}, phơi bày sai phạm trong quản trị.", f"hồ sơ điều tra giai đoạn này ghi nhận việc {fact_clean} như một chứng cứ then chốt."]
             else:
@@ -3170,11 +3175,13 @@ def run(ctx: RunContext) -> StageArtifact:
                         "5. STRICT CAUSAL DISCIPLINE & SOFTENED PREDICATES (Rule 130):\n"
                         "   - NEVER assert macro causal leaps (e.g. '손실이 공공으로 이전됐다', '청구서는 국가로 향했다') unless a cited claim explicitly proves that consequence.\n"
                         "   - When citing analytical findings or allegations, use softened reported verbs ('넘겼다는 분석입니다', '넘긴 것으로 전해졌습니다'), NEVER definitive past tense ('넘겼습니다').\n"
+                        "   - NEVER double a reporting lead with an active reporting verb in the same sentence (use EITHER '[매체명]은 ... 보도했습니다' OR '보도에 따르면 ...', NEVER '취재 보도에 의하면 [매체명]은 ... 보도했습니다').\n"
                         "6. SOURCE SPECIFICITY & CLAIM INTEGRITY (S04 Audit Strict Gate):\n"
                         "   - Name the exact media outlet (source_name) in EVERY press/secondary sentence; NEVER attribute unverified, RSS, or foreign press claims directly to government ministries, regulators, or financial institutions without naming the outlet and marking unverified status ('<매체명>의 확인되지 않은 초기 보도에 따르면' / '미확인 보도인 <매체명>에 따르면').\n"
                         "   - For unverified_secondary claims whose dossier mentions a regulator or public registry, NEVER name that regulator/agency in the spoken sentence and NEVER narrate source-verification scaffolding; use ONE concise unverified reporting phrase only.\n"
                         "   - Preserve each single claim's exact causal polarity, participants, scope, and Arabic numeric figures verbatim (e.g. '400명', '8%', '제76조의2', '1,000만 원'); keep full agency titles (e.g. '고용노동부') alongside statutory nouns; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위').\n"
                         "   - NEVER read internal audit caveats or missing-document excuses aloud (STRICTLY FORBIDDEN: '공식 문건은 확보되지 않았습니다', '기사 원문은 확보되지 않았습니다', '자료 제출 요구서나 조사 기록은 확보되지 않았습니다', '집계 피드'). Report allegations cleanly in journalistic register without meta-apologies.\n"
+                        "   - Close Beat 5 (B5_aftermath) with a concrete, filmable papercut desk visual (e.g. splitting physical record cards, an unstamped file, or a ticking clock) paired with grounded unresolved tension rather than abstract editorial summary.\n"
                         "   - Every factual line across ALL 5 beats (including B5_aftermath) MUST carry matching claim_ids; ONLY 2-6 word pattern interrupts or one short closing question may omit claim_ids.\n\n"
                     )
                 elif market == "JA":

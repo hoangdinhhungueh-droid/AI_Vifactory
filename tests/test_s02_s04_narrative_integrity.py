@@ -12,10 +12,11 @@ from app.services.story_provenance_engine import (
     check_script_double_hedging,
     compute_calibrated_script_score,
     expected_qualifier_bucket,
+    line_matches_expected_qualifier,
     summarize_evidence_provenance,
 )
 from stages.s02_research import _filter_topically_relevant_claims
-from stages.s03_script import _upgrade_prefix_for_bucket
+from stages.s03_script import _soften_kr_reported_predicate, _upgrade_prefix_for_bucket
 
 
 def test_anti_goodhart_statute_scoring_penalty():
@@ -213,3 +214,33 @@ def test_double_hedging_catches_stacked_unverified_prefixes():
     )
     assert good_ok
     assert good_issues == []
+
+
+def test_active_kr_reporting_verb_qualifies_alleged_without_double_lead():
+    """Active '[매체]은 ... 보도했습니다.' satisfies alleged qualifier without redundant prefix."""
+    claim = {
+        "claim_id": "C001",
+        "claim": "테스트매체는 심야 긴급 소집 의혹을 보도했다.",
+        "source_type": "press",
+        "doc_type": "news_article",
+        "speaker": "journalist",
+        "legal_status": "alleged",
+        "verification_status": "corroborated_secondary",
+        "credibility_tier": "press_allegation",
+    }
+    ok, reason = line_matches_expected_qualifier(
+        "테스트매체는 해당 의혹을 보도했습니다.",
+        claim,
+        market="KR",
+    )
+    assert ok, f"Expected active KR reporting verb to satisfy alleged qualifier, got: {reason}"
+
+
+def test_soften_kr_reported_predicate_preserves_normative_and_analytical_framing():
+    """_soften_kr_reported_predicate must not turn normative mandates or structural copulas into hearsay."""
+    normative = "핵심 쟁점을 따져야 합니다."
+    analytical = "남은 기준은 두 가지입니다."
+    factual_claim = "당일 야간 지시가 내려졌습니다."
+    assert _soften_kr_reported_predicate(normative, slot_idx=0) == normative
+    assert _soften_kr_reported_predicate(analytical, slot_idx=1) == analytical
+    assert "것으로 전해졌습니다." in _soften_kr_reported_predicate(factual_claim, slot_idx=0)
