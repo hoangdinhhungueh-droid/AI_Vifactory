@@ -1105,8 +1105,8 @@ def run(ctx: RunContext) -> StageArtifact:
             finally:
                 try:
                     llm_telemetry = gateway.end_stage_telemetry()
-                except Exception:
-                    pass
+                except Exception as _tel_err:
+                    logger.debug(f"[S02_RESEARCH] Telemetry finalization notice: {_tel_err}")
 
         if not ledger:
             if not ctx.dry_run:

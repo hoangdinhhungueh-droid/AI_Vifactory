@@ -3,7 +3,6 @@
 """tests/test_s02_s04_narrative_integrity.py — Systemic tests for S02-S04 Anti-Goodhart & Narrative Integrity."""
 
 from pathlib import Path
-from unittest.mock import patch
 
 from app.schemas.story_contracts import StoryScriptCriticGates, StoryScriptPayload
 from app.services.model_gateway import ModelGateway
@@ -133,11 +132,16 @@ def test_filter_topically_relevant_claims_preserves_cross_script_grounding():
 
 def test_model_gateway_stage_telemetry_tracking():
     """Stage telemetry captures resolved model_name, token sum, and cost_usd across calls."""
-    gw = ModelGateway()
+    class _NoopTracker:
+        RATES = {"gpt-6.1-sol": 0.8, "claude-sonnet-5-5": 1.6, "default": 1.6}
+
+        def record(self, *args, **kwargs):
+            return None
+
+    gw = ModelGateway(cost_tracker=_NoopTracker())
     gw.begin_stage_telemetry()
-    with patch.object(gw.cost_tracker, "record"):
-        gw._record_call_telemetry("gpt-6.1-sol", 2500)
-        gw._record_call_telemetry("claude-sonnet-5-5", 1000)
+    gw._record_call_telemetry("gpt-6.1-sol", 2500)
+    gw._record_call_telemetry("claude-sonnet-5-5", 1000)
     meta = gw.end_stage_telemetry()
     assert meta["model_name"] == "gpt-6.1-sol, claude-sonnet-5-5"
     assert meta["total_tokens"] == 3500

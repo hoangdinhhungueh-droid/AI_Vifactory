@@ -3725,8 +3725,8 @@ def run(ctx: RunContext) -> StageArtifact:
             finally:
                 try:
                     llm_telemetry = gateway.end_stage_telemetry()
-                except Exception:
-                    pass
+                except Exception as _tel_err:
+                    logger.debug(f"[S03_SCRIPT] Telemetry finalization notice: {_tel_err}")
 
         if not raw_beats:
             raw_beats = _build_grounded_story_beats(

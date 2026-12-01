@@ -906,8 +906,8 @@ def run(ctx: RunContext) -> StageArtifact:
             finally:
                 try:
                     llm_telemetry = gateway.end_stage_telemetry()
-                except Exception:
-                    pass
+                except Exception as _tel_err:
+                    logger.debug(f"[S04_CRITIC] Telemetry finalization notice: {_tel_err}")
 
         programmatic_pass = bool(
             duration_ok
