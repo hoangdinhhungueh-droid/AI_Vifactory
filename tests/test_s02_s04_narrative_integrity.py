@@ -217,7 +217,7 @@ def test_double_hedging_catches_stacked_unverified_prefixes():
 
 
 def test_active_kr_reporting_verb_qualifies_alleged_without_double_lead():
-    """Active '[매체]은 ... 보도했습니다.' satisfies alleged qualifier without redundant prefix."""
+    """Active '[매체]은 ... 보도했습니다.' and participial '[매체]가 전한' satisfy alleged without false positives."""
     claim = {
         "claim_id": "C001",
         "claim": "테스트매체는 심야 긴급 소집 의혹을 보도했다.",
@@ -235,12 +235,30 @@ def test_active_kr_reporting_verb_qualifies_alleged_without_double_lead():
     )
     assert ok, f"Expected active KR reporting verb to satisfy alleged qualifier, got: {reason}"
 
+    ok_part, reason_part = line_matches_expected_qualifier(
+        "테스트매체가 전한 의혹의 핵심은 별도의 판단입니다.",
+        claim,
+        market="KR",
+    )
+    assert ok_part, f"Expected participial attribution to satisfy alleged qualifier, got: {reason_part}"
+
+    bad_part, _ = line_matches_expected_qualifier(
+        "안전한 구조를 유지했다.",
+        claim,
+        market="KR",
+    )
+    assert not bad_part, "Substring collision on '안전한' must NOT qualify as 'alleged'"
+
 
 def test_soften_kr_reported_predicate_preserves_normative_and_analytical_framing():
-    """_soften_kr_reported_predicate must not turn normative mandates or structural copulas into hearsay."""
+    """_soften_kr_reported_predicate must not turn normative mandates or analytical copulas into hearsay."""
     normative = "핵심 쟁점을 따져야 합니다."
     analytical = "남은 기준은 두 가지입니다."
+    analytical_judg = "법의 기준에 대입해 내릴 별도의 판단입니다."
+    analytical_neg = "같은 숫자로 셀 수는 없습니다."
     factual_claim = "당일 야간 지시가 내려졌습니다."
     assert _soften_kr_reported_predicate(normative, slot_idx=0) == normative
     assert _soften_kr_reported_predicate(analytical, slot_idx=1) == analytical
+    assert _soften_kr_reported_predicate(analytical_judg, slot_idx=0) == analytical_judg
+    assert _soften_kr_reported_predicate(analytical_neg, slot_idx=1) == analytical_neg
     assert "것으로 전해졌습니다." in _soften_kr_reported_predicate(factual_claim, slot_idx=0)
