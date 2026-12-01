@@ -537,13 +537,16 @@ def classify_claim_provenance(
         evidence_tier = "tertiary"
 
     # 4. Honest legal_status (never auto-promote unverified claims to "fact" or acquittals to "convicted")
-    if has_acquittal and verification_status in ("verified_primary", "corroborated_secondary"):
+    is_enacted_statute_doc = doc_type in ("statute", "administrative_rule", "regulation") or procedural_status == "legislative_enacted"
+    if is_enacted_statute_doc and verification_status == "verified_primary":
+        legal_status = "fact"
+    elif has_acquittal and verification_status in ("verified_primary", "corroborated_secondary"):
         legal_status = "fact"
     elif has_acquittal:
         legal_status = "alleged"
     elif has_judgment:
         legal_status = "convicted"
-    elif has_settlement:
+    elif has_settlement and not is_enacted_statute_doc:
         legal_status = "settled"
     elif has_indictment:
         legal_status = "charged"
@@ -1394,17 +1397,17 @@ def expected_qualifier_bucket(
     if ps == "bill_proposed" or dt == "proposed_bill":
         return "proposed"
 
-    # 2. Negotiated settlements and consent decrees
+    # 2. Codified statutes, administrative rules, and enacted legislation (always take precedence over textual '합의' in law prose)
+    if dt in ("statute", "administrative_rule", "regulation") or ps == "legislative_enacted":
+        return "fact"
+
+    # 3. Negotiated settlements and consent decrees
     if ls == "settled":
         return "settled"
 
-    # 3. Complaints & Civil Lawsuits take precedence over generic charged/prosecutor claims
+    # 4. Complaints & Civil Lawsuits take precedence over generic charged/prosecutor claims
     if dt == "criminal_complaint" or sp in ("plaintiff", "complainant"):
         return "criminal_complaint"
-
-    # 4. Codified statutes, administrative rules, and enacted legislation
-    if dt in ("statute", "administrative_rule", "regulation") or ps == "legislative_enacted":
-        return "fact"
 
     # 5. Regulator & Government official enforcement actions / audits
     if st in ("regulator", "gov"):
