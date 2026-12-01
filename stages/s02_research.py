@@ -143,7 +143,7 @@ def run(ctx: RunContext) -> StageArtifact:
     market = s1_art.payload.get("market", "EN")
 
     preset_raw = (getattr(ctx.preset, "name", ctx.preset) if ctx.preset else getattr(getattr(ctx, "manifest", None), "preset", None)) or "story_forensic"
-    is_story = bool(preset_raw in ("story_forensic", "vox_narrative"))
+    is_story = bool(preset_raw in ("story_forensic", "vox_narrative", "papercut_stopmotion"))
 
     from app.services.story_provenance_engine import load_matching_grounding_intel
 

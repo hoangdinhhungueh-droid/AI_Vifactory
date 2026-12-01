@@ -106,7 +106,7 @@ def run(ctx: RunContext) -> StageArtifact:
         (getattr(ctx.preset, "name", ctx.preset) if ctx.preset else getattr(getattr(ctx, "manifest", None), "preset", None))
         or "story_forensic"
     )
-    is_story = bool(preset_raw in ("story_forensic", "vox_narrative"))
+    is_story = bool(preset_raw in ("story_forensic", "vox_narrative", "papercut_stopmotion"))
     all_gates_pass = True
     critic_payload = None
     violations: List[Dict[str, Any]] = []
