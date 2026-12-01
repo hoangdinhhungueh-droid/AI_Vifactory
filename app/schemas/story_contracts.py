@@ -157,6 +157,14 @@ class EvidenceClaim(BaseModel):
         if src_type == "court" and str(out.get("speaker") or "").lower() in ("journalist", "reporter") and doc_type == "regulatory_notice":
             doc_type = "news_article"
             out["doc_type"] = "news_article"
+        if src_type == "press" and (doc_type == "criminal_complaint" or str(out.get("speaker") or "").lower() in ("plaintiff", "complainant")):
+            from app.services.story_provenance_engine import _COMPLAINT_SIGNAL_RE
+            if not _COMPLAINT_SIGNAL_RE.search(str(out.get("claim") or "")):
+                if doc_type == "criminal_complaint":
+                    doc_type = "news_article"
+                    out["doc_type"] = "news_article"
+                if str(out.get("speaker") or "").lower() in ("plaintiff", "complainant"):
+                    out["speaker"] = "journalist"
         conf_supplied = "confidence" in out and out.get("confidence") is not None
         ver_supplied = "verification_status" in out and out.get("verification_status") is not None
         is_rss = is_rss_or_aggregator_url(src_url)

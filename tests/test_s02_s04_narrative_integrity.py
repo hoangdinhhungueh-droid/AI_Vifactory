@@ -12,6 +12,7 @@ from app.services.story_provenance_engine import (
     check_script_double_hedging,
     check_stage_direction_leakage,
     check_within_script_redundancy,
+    classify_claim_provenance,
     compute_calibrated_script_score,
     corroborate_evidence_ledger,
     dehedge_predicate,
@@ -384,3 +385,54 @@ def test_within_script_redundancy_and_calibrated_raw_sum():
     bd = score_res["breakdown"]
     expected_sum = round(bd["evidence_provenance_quality"] + bd["claim_coverage_alignment"] + bd["legal_procedural_precision"] + bd["language_and_market_fit"] + bd["structure_pacing_and_tts"], 2)
     assert score_res["raw_rubric_sum"] == expected_sum
+
+
+def test_press_complaint_signal_guard_and_within_script_body_threshold():
+    """Press reports without complaint signals must normalize to news_article/journalist; B1 preview + 2 body uses must pass."""
+    press_item = classify_claim_provenance(
+        {
+            "claim_id": "C008",
+            "claim": "매일경제 보도에 따르면 고용노동부 근로감독관이 DL건설 본사의 출석 기록과 소통 자료를 검토하고 있습니다.",
+            "source_name": "매일경제",
+            "source_url": "https://www.mk.co.kr/news/society/11000001",
+            "source_type": "press",
+            "doc_type": "criminal_complaint",
+            "speaker": "plaintiff",
+            "legal_status": "alleged",
+            "procedural_status": "investigation",
+            "verification_status": "corroborated_secondary",
+        },
+        market="KR",
+    )
+    assert press_item["doc_type"] == "news_article"
+    assert press_item["speaker"] == "journalist"
+
+    ec = EvidenceClaim(
+        claim_id="C008",
+        claim="고용노동부 근로감독관이 본사 출석 기록을 검토하기 시작했습니다.",
+        source_name="매일경제",
+        source_url="https://www.mk.co.kr/news/society/11000001",
+        source_type="press",
+        doc_type="criminal_complaint",
+        speaker="plaintiff",
+    )
+    assert ec.doc_type == "news_article"
+    assert ec.speaker == "journalist"
+
+    ledger = [{"claim_id": f"C{i:03d}", "doc_type": "news_article", "verification_status": "corroborated_secondary"} for i in range(1, 13)]
+    # C001 used once in B1 preview + twice in B2-B4 body (= 3 total, 2 body) -> MUST PASS
+    beats_ok = [
+        {"beat_id": "B1_hook", "lines": [{"line_id": "B1_L01", "text": "Hook alpha fact one zero zero.", "claim_ids": ["C001"]}, {"line_id": "B1_L02", "text": "Hook beta fact two zero zero.", "claim_ids": ["C002"]}]},
+        {"beat_id": "B2_setup", "lines": [{"line_id": "B2_L01", "text": "Setup delta timeline detail alpha.", "claim_ids": ["C001"]}, {"line_id": "B2_L02", "text": "Setup epsilon agency detail beta.", "claim_ids": ["C003"]}, {"line_id": "B2_L03", "text": "Setup zeta document detail gamma.", "claim_ids": ["C004"]}]},
+        {"beat_id": "B3_scheme", "lines": [{"line_id": "B3_L01", "text": "Mechanism structure detail alpha bravo.", "claim_ids": ["C005"]}, {"line_id": "B3_L02", "text": "Mechanism incentive detail charlie delta.", "claim_ids": ["C006"]}, {"line_id": "B3_L03", "text": "Mechanism threshold detail echo foxtrot.", "claim_ids": ["C007"]}]},
+        {"beat_id": "B4_crack", "lines": [{"line_id": "B4_L01", "text": "Crack confirmation aftermath line one.", "claim_ids": ["C001"]}, {"line_id": "B4_L02", "text": "Crack inspection record review line.", "claim_ids": ["C008"]}, {"line_id": "B4_L03", "text": "Crack court precedent detail line.", "claim_ids": ["C009"]}, {"line_id": "B4_L04", "text": "Crack labor protest response line.", "claim_ids": ["C010"]}]},
+    ]
+    ok_preview, preview_issues = check_within_script_redundancy(beats_ok, ledger, market="EN")
+    assert ok_preview and preview_issues == []
+
+    # C001 used 3 times in body -> MUST FAIL
+    beats_bad = list(beats_ok) + [
+        {"beat_id": "B5_mirror", "lines": [{"line_id": "B5_L01", "text": "Mirror policy conclusion line one.", "claim_ids": ["C001"]}]},
+    ]
+    ok_body3, body3_issues = check_within_script_redundancy(beats_bad, ledger, market="EN")
+    assert not ok_body3 and any("C001" in iss for iss in body3_issues)

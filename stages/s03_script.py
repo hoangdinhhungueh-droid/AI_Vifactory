@@ -3646,6 +3646,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "within_red_issues": within_red_issues,
                         "narrative_balance_ok": narrative_balance_ok,
                         "narrative_balance_issues": narrative_balance_issues,
+                        "has_hollow_line": has_hollow_line,
                     }
 
                 raw_response = gateway.call_llm(
@@ -3712,7 +3713,12 @@ def run(ctx: RunContext) -> StageArtifact:
                     if not eval_res["stage_dir_ok"]:
                         repair_notes.append(f"Remove non-spoken physical prop/desk stage directions from 'text' and place them into 'stage_direction' instead: {eval_res['stage_dir_issues'][:3]}")
                     if not eval_res["within_red_ok"]:
-                        repair_notes.append(f"Eliminate over-recycled claims (>= 3 lines per claim) and redundant B3/B4 paraphrases: {eval_res['within_red_issues'][:3]}")
+                        used_cids = {cid for _, _, lns in llm_beats for ln in lns for cid in (ln.claim_ids or [])}
+                        unused_cids = [cid for cid in evidence_map.keys() if cid not in used_cids][:8]
+                        repair_notes.append(
+                            f"Eliminate over-recycled claims (>= 3 body lines or >= 4 total lines per claim) and redundant B3/B4 paraphrases: "
+                            f"{eval_res['within_red_issues'][:3]}. Instead weave in unused ledger claims: {unused_cids}"
+                        )
                     if not eval_res["narrative_balance_ok"]:
                         repair_notes.append(f"Too statute-heavy / non-narrative: {eval_res['narrative_balance_issues'][:3]}. Keep statute lines <= 30% and focus on case events & concrete visualizable facts.")
                     if not dur_ok or not units_ok:
@@ -3813,12 +3819,21 @@ def run(ctx: RunContext) -> StageArtifact:
                         f"{cand_timing['unit_type']}, est={cand_dur:.1f}s (B1={b1_dur:.1f}s), cov={align_res['coverage_ratio']:.0%}."
                     )
                 else:
+                    _d = locals().get("eval_r") or eval_res
+                    _b_len = len(locals().get("llm_beats_retry") or llm_beats)
+                    _ct = _d["cand_timing"]
                     logger.warning(
                         f"[S03_SCRIPT] LLM output rejected by S03 quality pre-check after retry "
-                        f"(beats={len(llm_beats)}, dur={cand_dur:.1f}s, units={cand_timing['spoken_units']}[{u_min}-{u_max}], "
-                        f"b1_dur={b1_dur:.1f}s, lang_ok={lang_ok}:{lang_issues}, "
-                        f"ent_ok={ent_ok}:{ent_issues}, qual={qual_issues[:2]}, cov_ok={align_res.get('coverage_ok')}, b1_ok={b1_ok}). "
-                        "Falling back to provenance-grounded builder."
+                        f"(beats={_b_len}, dur={_d['cand_dur']:.1f}s, units={_ct['spoken_units']}[{u_min}-{u_max}], "
+                        f"b1_dur={_d['b1_dur']:.1f}s, dur_ok={_d['dur_ok']}, units_ok={_d['units_ok']}, b1_ok={_d['b1_ok']}, "
+                        f"lang_ok={_d['lang_ok']}:{_d['lang_issues']}, ent_ok={_d['ent_ok']}:{_d['ent_issues']}, "
+                        f"qual={_d['qual_issues'][:2]}, cov_ok={_d['align_res'].get('coverage_ok')}, "
+                        f"stage_dir_ok={_d['stage_dir_ok']}:{_d.get('stage_dir_issues', [])[:2]}, "
+                        f"within_red_ok={_d['within_red_ok']}:{_d.get('within_red_issues', [])[:2]}, "
+                        f"audit_speak_ok={_d['audit_speak_ok']}, double_hedging_ok={_d['double_hedging_ok']}, "
+                        f"narrative_balance_ok={_d['narrative_balance_ok']}, missing_claim_lines={_d['missing_claim_lines']}, "
+                        f"has_b1_b5_redundancy={_d['has_b1_b5_redundancy']}, has_filler={_d['has_filler']}, "
+                        f"has_hollow_line={_d.get('has_hollow_line')}). Falling back to provenance-grounded builder."
                     )
             except Exception as _llm_err:
                 logger.warning(f"[S03_SCRIPT] LLM call/parsing failed: {_llm_err}. Falling back to provenance-grounded builder.")

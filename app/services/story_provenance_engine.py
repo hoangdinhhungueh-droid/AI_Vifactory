@@ -284,6 +284,13 @@ def extract_normalized_date(date_raw: Optional[str], claim_text: str = "") -> Op
     return None
 
 
+_COMPLAINT_SIGNAL_RE = re.compile(
+    r"(?:고발|고소|피소|complaint|civil\s+suit|sued|lawsuit\s+filed|plaintiff|complainant|"
+    r"告訴|提訴|đơn\s+kiện|khởi\s+kiện|đơn\s+tố\s+cáo|(?<![공기])소장|(?<!起)訴状)",
+    re.IGNORECASE,
+)
+
+
 def classify_claim_provenance(
     raw_claim: Dict[str, Any],
     market: str = "EN",
@@ -478,6 +485,16 @@ def classify_claim_provenance(
             procedural_status = "bill_proposed"
         else:
             procedural_status = "reported_event"
+
+    if source_type == "press" and (
+        doc_type == "criminal_complaint"
+        or (speaker or "").lower() in ("plaintiff", "complainant")
+    ):
+        if not _COMPLAINT_SIGNAL_RE.search(combined_low):
+            if doc_type == "criminal_complaint":
+                doc_type = "rss_snippet" if (is_rss and not is_reputable_press) else "news_article"
+            if (speaker or "").lower() in ("plaintiff", "complainant"):
+                speaker = "journalist"
 
     if not speaker:
         if doc_type == "court_judgment":
@@ -1592,11 +1609,11 @@ def route_legal_qualifier(
 
     unverified_variants = {
         "KR": [
-            "공식 확인 전 초기 보도에 따르면,",
-            "검증 전 초기 언론 보도를 보면,",
-            "추가 검증 전 취재 보도에 따르면,",
+            "확인되지 않은 초기 보도에 따르면,",
+            "일부 언론 초기 보도를 보면,",
+            "아직 공식 확인되지 않은 보도에 따르면,",
             "미확인 초기 보도에 의하면,",
-            "공식 확인되지 않은 초기 보도를 보면,",
+            "초기 보도에 따르면,",
         ],
         "JA": [
             "未確認の初期報道によれば、",
@@ -3187,6 +3204,7 @@ def check_within_script_redundancy(
 
     m = normalize_market_code(market)
     claim_counts: Dict[str, List[str]] = {}
+    body_claim_counts: Dict[str, List[str]] = {}
     factual_entries: List[Tuple[str, str, set[str], set[str]]] = []
     factual_total = 0
 
@@ -3204,6 +3222,8 @@ def check_within_script_redundancy(
                 factual_total += 1
                 for cid in cids:
                     claim_counts.setdefault(cid, []).append(lid)
+                    if not bid.startswith("B1"):
+                        body_claim_counts.setdefault(cid, []).append(lid)
             if txt and not bid.startswith("B1"):
                 core_t, _ = strip_attribution_prefix(txt, market=m)
                 toks = {t for t in re.findall(r"[a-z0-9가-힣À-ỹ\u3040-\u30ff\u4e00-\u9fff]{2,}", core_t.lower())}
@@ -3214,10 +3234,11 @@ def check_within_script_redundancy(
         return True, []
 
     issues: List[str] = []
-    for cid, lids in sorted(claim_counts.items()):
-        if len(lids) >= 3:
+    for cid, total_lids in sorted(claim_counts.items()):
+        body_lids = body_claim_counts.get(cid, [])
+        if len(body_lids) >= 3 or len(total_lids) >= 4:
             issues.append(
-                f"Claim '{cid}' is over-cited {len(lids)} times ({', '.join(lids)}); cap at 2 citations per claim and cover distinct ledger claims instead."
+                f"Claim '{cid}' is over-cited ({len(body_lids)} body / {len(total_lids)} total: {', '.join(total_lids)}); cap at <=2 body citations (<4 total) and cover distinct ledger claims instead."
             )
 
     for i in range(len(factual_entries)):
