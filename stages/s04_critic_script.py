@@ -110,6 +110,7 @@ def run(ctx: RunContext) -> StageArtifact:
     all_gates_pass = True
     critic_payload = None
     violations: List[Dict[str, Any]] = []
+    llm_telemetry: Dict[str, Any] = {"model_name": None, "total_tokens": 0, "cost_usd": 0.0}
 
     if is_story:
         from app.schemas.story_contracts import StoryCriticViolation, StoryScriptCriticGates, StoryScriptCriticPayload
@@ -119,7 +120,9 @@ def run(ctx: RunContext) -> StageArtifact:
             JP_KANA_RE,
             VN_DIACRITIC_RE,
             audit_statement_claim_alignment,
+            check_audit_speak_leakage,
             check_market_entity_appropriateness,
+            check_narrative_case_balance,
             check_target_market_language_purity,
             compute_calibrated_script_score,
             extract_claim_elements,
@@ -132,14 +135,19 @@ def run(ctx: RunContext) -> StageArtifact:
 
         beats = s3_art.payload.get("beats", [])
         evidence_raw = s3_art.payload.get("evidence_ledger") or []
-        if not evidence_raw:
-            try:
-                s2_path = ctx.paths.artifact_file(StageID.S2_RESEARCH.value)
-                if s2_path.exists():
-                    s2_data = json.loads(s2_path.read_text(encoding="utf-8"))
-                    evidence_raw = s2_data.get("payload", {}).get("evidence_ledger", []) or []
-            except Exception as _s2_load_err:
-                logger.debug(f"[S04_CRITIC] Notice loading S02 fallback ledger: {_s2_load_err}")
+        s02_timeline: Optional[List[Dict[str, Any]]] = None
+        try:
+            s2_path = ctx.paths.artifact_file(StageID.S2_RESEARCH.value)
+            if s2_path.exists():
+                s2_data = json.loads(s2_path.read_text(encoding="utf-8"))
+                s2_payload = s2_data.get("payload", {}) or {}
+                if not evidence_raw:
+                    evidence_raw = s2_payload.get("evidence_ledger", []) or []
+                if isinstance(s2_payload.get("timeline"), list):
+                    s02_timeline = [t for t in s2_payload.get("timeline", []) if isinstance(t, dict)]
+        except Exception as _s2_load_err:
+            logger.debug(f"[S04_CRITIC] Notice loading S02 context: {_s2_load_err}")
+            if not evidence_raw:
                 evidence_raw = []
         evidence_list: List[Dict[str, Any]] = [
             (c if isinstance(c, dict) else (c.model_dump() if hasattr(c, "model_dump") else {}))
@@ -720,6 +728,30 @@ def run(ctx: RunContext) -> StageArtifact:
                         })
 
         # ------------------------------------------------------------------
+        # Gate 13: Anti-Audit-Speak Gate (Zero Internal Caveat Leakage)
+        # Gate 14: Narrative Case Balance & Visualizability Gate (Anti-Textbook)
+        # ------------------------------------------------------------------
+        audit_speak_ok, audit_speak_issues = check_audit_speak_leakage(all_lines, market=market)
+        if not audit_speak_ok:
+            for issue in audit_speak_issues:
+                violations.append({
+                    "line_id": None,
+                    "gate": "anti_audit_speak_gate",
+                    "detail": issue,
+                })
+
+        narrative_balance_ok, narrative_balance_issues, narrative_balance_summary = check_narrative_case_balance(
+            beats, evidence_list, timeline=s02_timeline, market=market
+        )
+        if not narrative_balance_ok:
+            for issue in narrative_balance_issues:
+                violations.append({
+                    "line_id": None,
+                    "gate": "narrative_case_balance_gate",
+                    "detail": issue,
+                })
+
+        # ------------------------------------------------------------------
         # Active LLM Critic Evaluation via model_gateway (Live Runs Only)
         # ------------------------------------------------------------------
         det_duration_ok = bool(duration_ok)
@@ -732,11 +764,13 @@ def run(ctx: RunContext) -> StageArtifact:
                 from core.llm_json import parse_llm_json
 
                 gateway = get_global_gateway()
+                gateway.begin_stage_telemetry()
                 prompt_file = ctx.paths.repo_root / "config" / "prompts" / "story_forensic" / "s04_critic_script.md"
                 system_prompt = prompt_file.read_text(encoding="utf-8") if prompt_file.is_file() else ""
                 if system_prompt:
                     script_summary = {
                         "market": market,
+                        "preset": preset_raw,
                         "topic": topic,
                         "measured_spoken_units": measured_units,
                         "measured_unit_type": unit_type,
@@ -745,6 +779,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "measured_speech_duration_s": measured_dur,
                         "deterministic_duration_window_s": [d_min, d_max],
                         "deterministic_duration_ok": det_duration_ok,
+                        "narrative_balance_summary": narrative_balance_summary,
                         "statement_claim_audit": claim_audit,
                         "beats": beats,
                     }
@@ -752,41 +787,44 @@ def run(ctx: RunContext) -> StageArtifact:
                         script_summary["total_words"] = total_words
                     user_prompt = (
                         f"Target Market: {market}\n"
+                        f"Preset Style: {preset_raw}\n"
                         f"Script Under Audit:\n{json.dumps(script_summary, indent=2, ensure_ascii=False)}\n\n"
                         f"Evidence Ledger:\n{json.dumps(evidence_list, indent=2, ensure_ascii=False)}\n\n"
-                        "Audit the script against all evaluation gates (provenance verification, "
-                        "legal/procedural qualifier specificity, script/institutional purity, causal polarity & claim coverage). "
+                        "Audit the script against all 12 evaluation gates (provenance verification, "
+                        "legal/procedural qualifier specificity, script/institutional purity, causal polarity & claim coverage, "
+                        "anti_audit_speak_gate, and narrative_case_balance_gate). "
                         f"NOTE: Deterministic TTS timing already verified duration={measured_dur:.2f}s ({measured_units} {unit_type}) "
                         f"against preset window [{d_min:.0f}s, {d_max:.0f}s] with deterministic_duration_ok={det_duration_ok}; do NOT invent a word-count or 180s-floor mismatch when deterministic_duration_ok=True.\n"
                         "NOTE: Short 2-6 word pattern interrupt lines (e.g. '경고는 무시됐습니다.', 'The warning was ignored.') are dramatic pacing shifts, NOT factual evidentiary claims; do NOT require claim_ids or attribution qualifiers on them.\n"
                         "NOTE: Natural journalistic reported predicates (e.g. '~것으로 보도됐습니다', '~것으로 전해졌습니다') in Asian languages are appropriate attribution markers and do not constitute repetitive disclaimer boilerplate when the main narrative facts are substantively varied.\n"
+                        "NOTE: Penalize dry statutory-textbook lectures (>35% law articles) or internal missing-document disclaimers spoken aloud, and verify tangible visualizable scenes for Beats 2-5.\n"
                         "Output ONLY a single valid JSON block starting with { and ending with }."
                     )
                     raw_resp = gateway.call_llm(
                         prompt=user_prompt,
-                        model="claude-sonnet-5-5",
+                        model="gpt-6.1-sol",
                         system_prompt=system_prompt,
-                        max_tokens=2500,
+                        max_tokens=5000,
                         temperature=0.2,
                         timeout=120.0,
-                        fallback="gpt-6.1-sol",
+                        fallback="claude-sonnet-5-5",
                     )
                     try:
                         parsed_critic = parse_llm_json(raw_resp)
                     except ValueError as _parse_err1:
-                        logger.warning(f"[S04_CRITIC] Primary LLM JSON parse failed ({_parse_err1}); retrying with gpt-6.1-sol.")
+                        logger.warning(f"[S04_CRITIC] Primary LLM JSON parse failed ({_parse_err1}); retrying with claude-sonnet-5-5.")
                         parsed_critic = {}
                     if isinstance(parsed_critic, list):
                         parsed_critic = parsed_critic[0] if parsed_critic and isinstance(parsed_critic[0], dict) else {}
                     if not isinstance(parsed_critic, dict) or "verdict" not in parsed_critic:
                         raw_resp_retry = gateway.call_llm(
                             prompt=user_prompt,
-                            model="gpt-6.1-sol",
+                            model="claude-sonnet-5-5",
                             system_prompt=system_prompt,
-                            max_tokens=2500,
+                            max_tokens=5000,
                             temperature=0.1,
                             timeout=120.0,
-                            fallback="claude-sonnet-5-5",
+                            fallback="gpt-6.1-sol",
                         )
                         parsed_critic = parse_llm_json(raw_resp_retry)
                         if isinstance(parsed_critic, list):
@@ -849,6 +887,10 @@ def run(ctx: RunContext) -> StageArtifact:
                             topic_specificity_ok = False
                         if (g_map.get("claim_coverage_gate") is False or g_map.get("statement_claim_alignment_ok") is False) and ("claim_coverage_gate" in kept_llm_gates or "statement_claim_alignment_ok" in kept_llm_gates):
                             claim_coverage_ok = False
+                        if g_map.get("anti_audit_speak_gate") is False and "anti_audit_speak_gate" in kept_llm_gates:
+                            audit_speak_ok = False
+                        if g_map.get("narrative_case_balance_gate") is False and "narrative_case_balance_gate" in kept_llm_gates:
+                            narrative_balance_ok = False
                     for feed in parsed_critic.get("feedback", []):
                         llm_feedback.append(str(feed))
                     if llm_verdict in ("fail", "revise") and not kept_llm_viols:
@@ -861,6 +903,11 @@ def run(ctx: RunContext) -> StageArtifact:
                 logger.warning(f"[S04_CRITIC] Live LLM critic evaluation unavailable: {_llm_err}")
                 llm_verdict = None
                 llm_score = None
+            finally:
+                try:
+                    llm_telemetry = gateway.end_stage_telemetry()
+                except Exception:
+                    pass
 
         programmatic_pass = bool(
             duration_ok
@@ -876,6 +923,8 @@ def run(ctx: RunContext) -> StageArtifact:
             and currency_sanity_ok
             and living_warning_ok
             and spoken_redundancy_ok
+            and audit_speak_ok
+            and narrative_balance_ok
             and bool(claim_audit["passed"])
         )
 
@@ -894,6 +943,8 @@ def run(ctx: RunContext) -> StageArtifact:
             "currency_sanity_gate": currency_sanity_ok,
             "living_warning_gate": living_warning_ok,
             "spoken_redundancy_gate": spoken_redundancy_ok,
+            "anti_audit_speak_gate": audit_speak_ok,
+            "narrative_case_balance_gate": narrative_balance_ok,
         }
 
         calibrated = compute_calibrated_script_score(
@@ -948,6 +999,7 @@ def run(ctx: RunContext) -> StageArtifact:
         payload["measured_unit_type"] = unit_type
         payload["statement_claim_audit"] = claim_audit
         payload["evidence_provenance_summary"] = summarize_evidence_provenance(evidence_list)
+        payload["narrative_balance_summary"] = narrative_balance_summary
         payload["llm_feedback"] = llm_feedback
 
         bd = calibrated["breakdown"]
@@ -1004,6 +1056,17 @@ def run(ctx: RunContext) -> StageArtifact:
                 ]
                 if claim_coverage_ok
                 else ["Insufficient claim coverage, missing primary catalyst/mechanism, or polarity mismatch."],
+            },
+            {
+                "critic_id": "Narrative-Visualizability-Gate",
+                "role": "Anti-Textbook Narrative Arc & Visualizability",
+                "score": 8.8 if (narrative_balance_ok and audit_speak_ok) else 4.2,
+                "verdict": "pass" if (narrative_balance_ok and audit_speak_ok) else "fail",
+                "feedback": [
+                    f"Case-driven narrative verified (statute_ratio={narrative_balance_summary['statute_ratio']:.0%}, zero audit-speak leaks)."
+                ]
+                if (narrative_balance_ok and audit_speak_ok)
+                else (narrative_balance_issues + audit_speak_issues)[:3],
             },
         ]
 
@@ -1080,6 +1143,9 @@ def run(ctx: RunContext) -> StageArtifact:
 
     prov = Provenance(
         generator="stages.s04_critic_script",
+        model_name=llm_telemetry.get("model_name"),
+        cost_usd=float(llm_telemetry.get("cost_usd", 0.0) or 0.0),
+        total_tokens=int(llm_telemetry.get("total_tokens", 0) or 0),
         latency_sec=round(time.time() - start_ts, 2),
     )
 

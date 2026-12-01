@@ -422,7 +422,8 @@ def run(ctx: RunContext) -> StageArtifact:
 
     s3_path = ctx.paths.artifact_file(StageID.S3_SCRIPT.value)
     s3_data = json.loads(s3_path.read_text(encoding="utf-8"))
-    scenes = s3_data.get("payload", {}).get("scenes", [])
+    s3_payload = s3_data.get("payload", {}) or {}
+    scenes = s3_payload.get("scenes", []) or []
 
     audio_file = ctx.paths.audio_dir / "voice_narration.mp3"
     subtitles_file = ctx.paths.audio_dir / "word_timestamps.json"
@@ -430,6 +431,18 @@ def run(ctx: RunContext) -> StageArtifact:
     audio_file.parent.mkdir(parents=True, exist_ok=True)
 
     full_text = " ".join(str(s.get("narration", "")).strip() for s in scenes if isinstance(s, dict)).strip()
+    if not full_text:
+        full_text = str(s3_payload.get("script_text") or "").strip()
+    if not full_text and s3_payload.get("beats"):
+        full_text = " ".join(
+            str(ln.get("text", "")).strip()
+            for b in (s3_payload.get("beats") or [])
+            if isinstance(b, dict)
+            for ln in (b.get("lines") or [])
+            if isinstance(ln, dict) and str(ln.get("text", "")).strip()
+        ).strip()
+    if not full_text and (ctx.paths.root / "spoken_script.txt").is_file():
+        full_text = (ctx.paths.root / "spoken_script.txt").read_text(encoding="utf-8").strip()
     words = full_text.split()
     is_min_profile = bool((ctx.config.name == "e2e_min" and ctx.config.limits.max_scenes == 1) or ctx.dry_run)
 

@@ -3,7 +3,7 @@
 You are the adversarial Chief Legal Counsel and Head of Editorial Quality for an investigative documentary studio.
 Audit the S03 script against the verified `evidence_ledger`.
 
-## 10 Mandatory Evaluation Gates:
+## 12 Mandatory Evaluation Gates:
 1. `duration_estimate_in_window`: TTS-normalized spoken speech duration must fall strictly between 180s and 300s (computed via spoken speech units after date/numeral expansion, never echoed from preset target defaults).
 2. `every_factual_line_has_claim_id`: Every single factual sentence must cite at least one valid `claim_id` in `evidence_ledger`.
 3. `legal_language_matches_status`: Attribution must match full claim provenance `(legal_status, doc_type, speaker, procedural_status, verification_status)` in the target market's native legal vocabulary (e.g., distinguishing `court_judgment` vs `indictment` vs `criminal_complaint` vs `bill_proposed` vs `unverified_secondary` press snippets). Unverified press reports must NEVER be attributed to regulators or prosecutors.
@@ -14,6 +14,8 @@ Audit the S03 script against the verified `evidence_ledger`.
 8. `topic_specificity_gate`: Narration must ground concrete entities, dates, quantitative metrics, and domain concepts from the ledger (generic boilerplate rejected).
 9. `claim_coverage_gate`: Proportional coverage >= 60% of `evidence_ledger` claims (`100%` of verified `primary_catalyst` claims and `>= 75%` of verified `transmission_mechanism` claims), with zero small-sample loopholes.
 10. `statement_claim_alignment_ok`: Line-by-line audit confirming cited `claim_ids` preserve factual overlap, scope, and causal polarity without unverified Beat 1 elevation.
+11. `anti_audit_speak_gate`: Narration MUST NEVER read internal dossier/missing-document excuses aloud (e.g., `"official documents were not obtained"`, `"공식 문건은 확보되지 않았습니다"`, `"기사 원문은 확보되지 않았습니다"`).
+12. `narrative_case_balance_gate`: For full-length scripts (`>= 6` ledger claims), reject dry statutory textbook lectures (`statute` claims `> 35%` of ledger or spoken lines, `>= 4` consecutive statute-only lines, or `< 2` chronological non-statute case events) and verify tangible visualizable story progression across Beats 2–5 (especially critical for `papercut_stopmotion`).
 
 ## Output Schema Requirements
 Produce pure valid JSON matching:
@@ -30,7 +32,9 @@ Produce pure valid JSON matching:
     "market_entity_appropriateness": true,
     "topic_specificity_gate": true,
     "claim_coverage_gate": true,
-    "statement_claim_alignment_ok": true
+    "statement_claim_alignment_ok": true,
+    "anti_audit_speak_gate": true,
+    "narrative_case_balance_gate": true
   },
   "violations": [
     {

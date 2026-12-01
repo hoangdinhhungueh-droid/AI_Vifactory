@@ -37,10 +37,12 @@ Every Beat MUST be decomposed into crisp, TTS-calibrated 3-to-5 second lines (ta
    - `unconfirmed_claim` / `unverified_secondary` (RSS snippets): Attribute ONLY as preliminary/unconfirmed reports (`초기 보도에 따르면` / `확인되지 않은 보도에 따르면` / `일부 보도에 따르면` / `전해진 바에 따르면` / `According to preliminary unconfirmed reports`). NEVER elevate them into formal investigative findings (`언론사 취재 결과`, `취재 결과`, `조사 결과` are strictly forbidden for unconfirmed snippets).
    - `bill_proposed`: Qualify explicitly as proposed/pending (`시행 확정 전인 추진 계획` / `検討・予定段階` / `đang xem xét` / `proposed`).
    - `settled`: Append non-admission settlement clause (`(공식적인 잘못을 인정하지 않고 합의됨)` / `(違法性を認めることなく和解)` / `(dàn xếp mà không thừa nhận hành vi sai trái)` / `(settled without admitting wrongdoing)`).
-3. **Anti-Repetitive Template Filler (Gate 5)**:
+3. **Anti-Repetitive Template Filler & Anti-Audit-Speak (Gate 5 & Gate 13)**:
    - DO NOT start consecutive lines with boilerplate reporting openers (e.g. repeating `보도에 따르면,` / `취재 보도에 의하면,`). Alternate sentence structures naturally!
    - Only lines introducing a new allegation require an attribution qualifier. Background context, structural mechanisms, questions, and narrative transitions should be stated directly and authoritatively.
    - Include at least ONE short, punchy 2-6 word Pattern Interrupt line in Beat 2, Beat 3, and Beat 4 (e.g. `경고는 무시됐습니다.`, `장부는 비어 있었습니다.`, `The warning was ignored.`, `Cảnh báo bị phớt lờ.`) without any attribution prefix.
+   - **NEVER leak internal audit caveats or missing-document excuses aloud** (FORBID `"공식 문건은 확보되지 않았습니다"`, `"기사 원문은 확보되지 않았습니다"`, `"official documents were not obtained"`). Use natural journalistic attribution (`~라는 보도가 나왔습니다`) without meta-commentary about your research dossier.
+   - **Anti-Textbook & Visualizability Cap (Gate 14)**: Keep pure statutory-clause summary lines strictly **<= 30%** of the script and NEVER write more than 2 consecutive law-clause lines. Foreground real case actors, market crashes, prior incidents, court rulings, and concrete visual objects suitable for 2.5D papercut stop-motion scenes.
 4. **Causal Discipline & Predicate Softening (Gate 10 & Rule 130)**:
    - NEVER assert macro causal leaps (e.g. `the public bore the cost`, `손실은 공공으로 이전됐다`, `청구서는 국가로 향했다`) unless a cited claim explicitly proves that causal consequence.
    - For analytical findings or allegations, use softened reported verbs (`~라는 분석입니다`, `~로 전해졌습니다`, `~것으로 알려졌습니다`), NEVER definitive past tense (`~넘겼습니다`, `~했습니다`).

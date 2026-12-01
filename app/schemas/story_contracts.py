@@ -353,6 +353,7 @@ class StoryScriptPayload(BaseModel):
 
     preset: str = "story_forensic"
     topic: str = ""
+    title: Optional[str] = None
     total_words: int = 0
     est_duration_s: float = 0.0
     beats: List[StoryScriptBeat] = Field(default_factory=list)
@@ -381,6 +382,12 @@ class StoryScriptCriticGates(BaseModel):
     topic_specificity_gate: bool = True
     claim_coverage_gate: bool = True
     statement_claim_alignment_ok: bool = True
+    anti_double_hedging_gate: bool = True
+    currency_sanity_gate: bool = True
+    living_warning_gate: bool = True
+    spoken_redundancy_gate: bool = True
+    anti_audit_speak_gate: bool = True
+    narrative_case_balance_gate: bool = True
 
 
 class StoryCriticViolation(BaseModel):

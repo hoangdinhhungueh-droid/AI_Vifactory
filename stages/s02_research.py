@@ -101,18 +101,27 @@ def _filter_topically_relevant_claims(
 
     kept: List[Any] = []
     dropped_titles: List[str] = []
+    has_ascii_primary = any(re.search(r"[a-z]", a) for a in primary_anchors)
     for item in claims:
         c_txt = (
             item.get("claim", "") if isinstance(item, dict) else getattr(item, "claim", "")
         )
-        c_low = str(c_txt).lower()
+        c_str = str(c_txt)
+        # Preserve cross-script grounding claims (e.g. English dossier claims for a KR/JA/VN topic)
+        if not has_ascii_primary:
+            alpha_chars = re.findall(r"[A-Za-z가-힣\u3040-\u30ff\u4e00-\u9fffÀ-ỹ]", c_str)
+            ascii_chars = re.findall(r"[A-Za-z]", c_str)
+            if alpha_chars and (len(ascii_chars) / len(alpha_chars)) >= 0.75:
+                kept.append(item)
+                continue
+        c_low = c_str.lower()
         primary_hits = sum(1 for a in primary_anchors if a in c_low)
         sub_hits = sum(1 for s in domain_substrings if s in c_low)
         sec_hits = sum(1 for a in combined_anchors if a in c_low)
         if primary_hits >= 1 or sub_hits >= 1 or sec_hits >= 2:
             kept.append(item)
         else:
-            dropped_titles.append(str(c_txt)[:80])
+            dropped_titles.append(c_str[:80])
 
     if len(kept) >= 6 and dropped_titles:
         logger.info(
@@ -153,6 +162,8 @@ def run(ctx: RunContext) -> StageArtifact:
         topic_override=topic,
         market=market,
     )
+
+    llm_telemetry: Dict[str, Any] = {"model_name": None, "total_tokens": 0, "cost_usd": 0.0}
 
     if is_story:
         from app.schemas.story_contracts import EvidenceClaim, StoryResearchPayload, TimelineEvent
@@ -687,11 +698,23 @@ def run(ctx: RunContext) -> StageArtifact:
 
         ledger = []
         timeline = []
+        llm_telemetry: Dict[str, Any] = {"model_name": None, "total_tokens": 0, "cost_usd": 0.0}
+
+        b1_strategy: Dict[str, Any] = {}
+        pb1_path = ctx.paths.root / "pending_task_b1.json"
+        if pb1_path.is_file():
+            try:
+                pb1_loaded = json.loads(pb1_path.read_text(encoding="utf-8"))
+                if isinstance(pb1_loaded, dict):
+                    b1_strategy = pb1_loaded
+            except Exception as _pb1_load_err:
+                logger.debug(f"[S02_RESEARCH] Notice loading pending_task_b1.json: {_pb1_load_err}")
 
         if not ctx.dry_run and system_prompt:
             try:
                 from app.services.model_gateway import get_global_gateway
                 gateway = get_global_gateway()
+                gateway.begin_stage_telemetry()
                 w_title = s1_art.payload.get("title_working") or topic
                 c_quest = s1_art.payload.get("central_question") or f"Core structural mechanisms and liabilities underlying {topic}."
                 s_summary = s1_art.payload.get("scheme_mechanism_summary") or f"Commercial agreements, regulatory dependencies, and valuation volatility surrounding {topic}."
@@ -716,6 +739,20 @@ def run(ctx: RunContext) -> StageArtifact:
                     f"Documented Outcome: {doc_outcome}\n"
                     f"Source Seeds: {json.dumps(s1_art.payload.get('source_seeds', []), ensure_ascii=False)}\n\n"
                 )
+                if b1_strategy:
+                    viral_angle = b1_strategy.get("specific_viral_angle") or ""
+                    comp_gap = b1_strategy.get("competitor_differentiation_gap") or b1_strategy.get("competitor_gap") or ""
+                    story_arcs = b1_strategy.get("story_direction_5_arcs") or ""
+                    top_vids = [
+                        {"title": v.get("title"), "views": v.get("views")}
+                        for v in (b1_strategy.get("viral_competitor_videos") or [])[:3]
+                        if isinstance(v, dict)
+                    ]
+                    if viral_angle or comp_gap or story_arcs or top_vids:
+                        user_prompt += (
+                            "B1 VIRAL STRATEGY & COMPETITOR DIFFERENTIATION GAP:\n"
+                            f"{json.dumps({'specific_viral_angle': viral_angle, 'competitor_differentiation_gap': comp_gap, 'story_direction_5_arcs': story_arcs, 'top_competitor_videos': top_vids}, indent=2, ensure_ascii=False)}\n\n"
+                        )
                 tagged_claims = []
                 if grounding_intel and grounding_intel.get("claims"):
                     from app.services.story_provenance_engine import classify_claim_provenance as _classify_g_claim
@@ -744,12 +781,22 @@ def run(ctx: RunContext) -> StageArtifact:
                         "Forbid out-of-market agencies not present in the dossier. "
                         "Exclude any claim whose core subject belongs to an unrelated asset class, foreign market, or side story that merely shares a generic keyword without addressing the episode topic.\n\n"
                     )
+                user_prompt += (
+                    "ANTI-STATUTE-HIJACK & CASE-CHRONOLOGY MANDATE (CRITICAL):\n"
+                    "- Cap 'statute' / legal-code claims strictly to AT MOST 2-3 claims (<= 30% of ledger).\n"
+                    "- At least 70% of the ledger MUST capture concrete case-specific facts & historical epochs (trigger event, intraday market/stock reaction, prior corporate scandals/accidents/court rulings, regulatory probes, union/investor reactions) from GROUNDING INTEL CLAIMS & CAUSAL EPOCHS.\n"
+                    "- Include >= 3 chronological case events in 'timeline' spanning historical incubation -> critical rupture -> aftermath (do NOT populate timeline mainly with statute enactment dates).\n\n"
+                )
                 if market == "KR":
-                    user_prompt += "MANDATE: Output all claim text and event descriptions in 100% natural Korean (Hangul).\n\n"
+                    user_prompt += (
+                        "MANDATE: Output all claim text and event descriptions in 100% natural Korean (Hangul), "
+                        "ALWAYS keeping Arabic numerals for counts, percentages, dates, monetary figures, and article numbers "
+                        "(e.g. '400명', '8%', '2026-11-30', '제76조의2', '1,000만 원' — NEVER spell out numbers in Hangul like '사백 명' or '제칠십육조의이').\n\n"
+                    )
                 elif market == "JA":
-                    user_prompt += "MANDATE: Output all claim text and event descriptions in 100% natural Japanese.\n\n"
+                    user_prompt += "MANDATE: Output all claim text and event descriptions in 100% natural Japanese with Arabic numerals for counts, percentages, dates, and monetary values.\n\n"
                 elif market == "VN":
-                    user_prompt += "MANDATE: Output all claim text and event descriptions in 100% natural Vietnamese.\n\n"
+                    user_prompt += "MANDATE: Output all claim text and event descriptions in 100% natural Vietnamese with Arabic numerals for counts, percentages, dates, and monetary values.\n\n"
                 target_claim_str = (
                     f"target {min(14, max(8, len(tagged_claims)))} distinct topically relevant claims"
                     if tagged_claims
@@ -768,7 +815,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     prompt=user_prompt,
                     model="gpt-6.1-sol",
                     system_prompt=system_prompt,
-                    max_tokens=5000,
+                    max_tokens=6500,
                     temperature=0.3,
                     fallback="claude-v4.1-flash"
                 )
@@ -776,233 +823,290 @@ def run(ctx: RunContext) -> StageArtifact:
                 parsed_json = parse_llm_json(raw_response)
 
                 from app.services.story_provenance_engine import (
+                    check_narrative_case_balance as _check_s02_balance,
                     classify_claim_provenance as _classify_llm_claim,
-                )
-                from app.services.story_provenance_engine import (
                     is_official_portal_name as _is_official_portal,
-                )
-                from app.services.story_provenance_engine import (
                     is_primary_official_domain as _is_primary_url,
-                )
-                from app.services.story_provenance_engine import (
                     is_reputable_press_domain as _is_reputable_press,
-                )
-                from app.services.story_provenance_engine import (
                     is_rss_or_aggregator_url as _is_rss_url,
-                )
-                from app.services.story_provenance_engine import (
                     resolve_true_publisher as _resolve_true_publisher,
+                    sanitize_substantive_claim_text,
                 )
 
                 # Index grounding URLs/claims so LLM cannot launder an RSS claim into verified_primary
                 g_claims_raw = grounding_intel.get("claims", []) if grounding_intel else []
-                raw_ledger = parsed_json.get("evidence_ledger", [])
-                from app.services.story_provenance_engine import sanitize_substantive_claim_text
-                for idx, c in enumerate(raw_ledger, start=1):
-                    c_id = c.get("claim_id") or f"C{idx:03d}"
-                    c_dict = dict(c)
-                    if c_dict.get("claim"):
-                        c_dict["claim"] = sanitize_substantive_claim_text(c_dict["claim"], market=market)
-                    if not c_dict.get("source") and c_dict.get("source_name"):
-                        c_dict["source"] = c_dict["source_name"]
 
-                    # Cross-reference grounding_intel to anchor verified provenance before LLM classification
-                    if g_claims_raw:
-                        topic_words = set(re.findall(r"\w{3,}", (topic or "").lower()))
-                        c_words = set(re.findall(r"\w{4,}", str(c_dict.get("claim", "")).lower()))
-                        substantive_c = c_words - topic_words
-                        best_gc = None
-                        best_overlap = 0
-                        for gc in g_claims_raw:
-                            if gc.get("source_url") and gc.get("source_url") == c_dict.get("source_url"):
-                                best_gc = gc
-                                break
-                            gc_words = set(re.findall(r"\w{4,}", str(gc.get("claim", "")).lower()))
-                            substantive_gc = gc_words - topic_words
-                            overlap = len(substantive_c & substantive_gc)
-                            if overlap > best_overlap:
-                                best_overlap = overlap
-                                best_gc = gc
+                def _build_ledger_and_timeline(parsed_obj: Dict[str, Any]) -> Tuple[List[EvidenceClaim], List[TimelineEvent]]:
+                    built_ledger: List[EvidenceClaim] = []
+                    built_timeline: List[TimelineEvent] = []
+                    raw_ledger_in = parsed_obj.get("evidence_ledger", []) if isinstance(parsed_obj, dict) else []
+                    for idx, c in enumerate(raw_ledger_in, start=1):
+                        if not isinstance(c, dict):
+                            continue
+                        c_id = c.get("claim_id") or f"C{idx:03d}"
+                        c_dict = dict(c)
+                        if c_dict.get("claim"):
+                            c_dict["claim"] = sanitize_substantive_claim_text(c_dict["claim"], market=market)
+                        if not c_dict.get("source") and c_dict.get("source_name"):
+                            c_dict["source"] = c_dict["source_name"]
 
-                        if best_gc and (best_gc.get("source_url") == c_dict.get("source_url") or best_overlap >= 2):
-                            for k in ("source", "source_url", "date", "confidence", "causal_role", "mechanism", "act_target"):
-                                if best_gc.get(k) is not None:
-                                    c_dict[k] = best_gc[k]
-                            if best_gc.get("confidence") in ("verified", "high"):
-                                c_dict.pop("procedural_status", None)
-                                c_dict.pop("verification_status", None)
-
-                    prov_c = _classify_llm_claim(c_dict, market=market)
-                    # Cross-check against grounding_intel URL provenance if matching source_url is RSS
-                    src_url = prov_c.get("source_url") or c.get("source_url") or ""
-                    if not src_url and g_claims_raw:
-                        for gc in g_claims_raw:
-                            if gc.get("source") and str(gc.get("source")).lower() in str(prov_c.get("source_name", "")).lower():
-                                src_url = str(gc.get("source_url") or "")
-                                if src_url:
+                        # Cross-reference grounding_intel to anchor verified provenance before LLM classification
+                        if g_claims_raw:
+                            topic_words = set(re.findall(r"\w{3,}", (topic or "").lower()))
+                            c_words = set(re.findall(r"\w{4,}", str(c_dict.get("claim", "")).lower()))
+                            substantive_c = c_words - topic_words
+                            best_gc = None
+                            best_overlap = 0
+                            for gc in g_claims_raw:
+                                if gc.get("source_url") and gc.get("source_url") == c_dict.get("source_url"):
+                                    best_gc = gc
                                     break
+                                gc_words = set(re.findall(r"\w{4,}", str(gc.get("claim", "")).lower()))
+                                substantive_gc = gc_words - topic_words
+                                overlap = len(substantive_c & substantive_gc)
+                                if overlap > best_overlap:
+                                    best_overlap = overlap
+                                    best_gc = gc
 
-                    src_name_check = str(prov_c.get("source_name") or c.get("source") or "").strip()
-                    pub_res = _resolve_true_publisher(src_name_check, src_url)
-                    src_clean = pub_res["true_source_name"]
-                    prov_c["source_name"] = src_clean
-                    is_off_portal = pub_res["is_official"] or _is_official_portal(src_name_check) or _is_official_portal(src_clean) or _is_primary_url(src_url)
-                    is_rep_press = pub_res["is_reputable_press"] or _is_reputable_press(src_url, src_name_check) or _is_reputable_press(src_url, src_clean)
+                            if best_gc and (best_gc.get("source_url") == c_dict.get("source_url") or best_overlap >= 2):
+                                for k in ("source", "source_url", "date", "confidence", "causal_role", "mechanism", "act_target"):
+                                    if best_gc.get(k) is not None:
+                                        c_dict[k] = best_gc[k]
+                                if best_gc.get("confidence") in ("verified", "high"):
+                                    c_dict.pop("procedural_status", None)
+                                    c_dict.pop("verification_status", None)
 
-                    is_rss_hit = (pub_res["is_aggregator"] or _is_rss_url(src_url) or any(
-                        _is_rss_url(str(gc.get("source_url", "")))
-                        and (
-                            str(gc.get("source", "")).strip().lower() in src_name_check.lower()
-                            or str(gc.get("source", "")).strip().lower() in src_clean.lower()
-                        )
-                        for gc in g_claims_raw
-                    )) and not is_off_portal and not is_rep_press
+                        prov_c = _classify_llm_claim(c_dict, market=market)
+                        # Cross-check against grounding_intel URL provenance if matching source_url is RSS
+                        src_url = prov_c.get("source_url") or c.get("source_url") or ""
+                        if not src_url and g_claims_raw:
+                            for gc in g_claims_raw:
+                                if gc.get("source") and str(gc.get("source")).lower() in str(prov_c.get("source_name", "")).lower():
+                                    src_url = str(gc.get("source_url") or "")
+                                    if src_url:
+                                        break
 
-                    claim_text_check = str(prov_c.get("claim", "")).strip().lower()
-                    has_press_lead = any(k in claim_text_check for k in (
-                        "보도에 따르면", "언론에 따르면", "취재에 따르면", "보도됐다", "전해졌다",
-                        "according to reports", "according to press", "according to media", "as reported",
-                        "報道によれば", "報道によると", "theo báo", "báo chí phản ánh"
-                    ))
+                        src_name_check = str(prov_c.get("source_name") or c.get("source") or "").strip()
+                        pub_res = _resolve_true_publisher(src_name_check, src_url)
+                        src_clean = pub_res["true_source_name"]
+                        prov_c["source_name"] = src_clean
+                        is_off_portal = pub_res["is_official"] or _is_official_portal(src_name_check) or _is_official_portal(src_clean) or _is_primary_url(src_url)
+                        is_rep_press = pub_res["is_reputable_press"] or _is_reputable_press(src_url, src_name_check) or _is_reputable_press(src_url, src_clean)
 
-                    if is_off_portal and not has_press_lead:
-                        if any(x in (src_url + src_name_check).lower() for x in ("justice.gov", "department of justice", "antitrust division")):
-                            prov_c["source_type"] = "regulator" if "antitrust" in (src_url + src_name_check).lower() else "gov"
-                        else:
-                            prov_c["source_type"] = "gov" if prov_c.get("source_type") not in ("court", "regulator") else prov_c.get("source_type")
-                        if prov_c.get("doc_type") in ("unknown", "rss_snippet", None, ""):
-                            prov_c["doc_type"] = "regulatory_notice"
-                        prov_c["verification_status"] = "verified_primary"
-                        prov_c["evidence_tier"] = "primary"
-                        if prov_c.get("credibility_tier") in ("unconfirmed_claim", "press_allegation", None, ""):
-                            prov_c["credibility_tier"] = "official_regulation"
-                        prov_c["confidence"] = "high"
-                    elif is_rep_press or (is_off_portal and has_press_lead):
-                        prov_c["source_type"] = "press"
-                        if prov_c.get("doc_type") in ("unknown", "rss_snippet", None, ""):
-                            prov_c["doc_type"] = "news_article"
-                        prov_c["verification_status"] = "corroborated_secondary"
-                        prov_c["evidence_tier"] = "secondary"
-                        prov_c["credibility_tier"] = "press_allegation"
-                        if has_press_lead:
-                            prov_c["legal_status"] = "alleged"
-                    elif is_rss_hit:
-                        # Genuinely unverified anonymous RSS snippet or unknown aggregator
-                        prov_c["verification_status"] = "unverified_secondary"
-                        prov_c["evidence_tier"] = "secondary"
-                        prov_c["credibility_tier"] = "unconfirmed_claim"
-                        prov_c["confidence"] = "low"
-                        if prov_c.get("causal_role") == "primary_catalyst":
-                            prov_c["causal_role"] = "background_context"
+                        is_rss_hit = (pub_res["is_aggregator"] or _is_rss_url(src_url) or any(
+                            _is_rss_url(str(gc.get("source_url", "")))
+                            and (
+                                str(gc.get("source", "")).strip().lower() in src_name_check.lower()
+                                or str(gc.get("source", "")).strip().lower() in src_clean.lower()
+                            )
+                            for gc in g_claims_raw
+                        )) and not is_off_portal and not is_rep_press
 
-                    # Preserve explicit valid legal_status only when provenance supports it
-                    llm_ls = str(c.get("legal_status", "")).lower()
-                    st = prov_c["legal_status"]
-                    if llm_ls in ("charged", "settled", "alleged") and prov_c["verification_status"] != "unverified_secondary":
-                        st = llm_ls
-                    elif llm_ls == "convicted" and prov_c.get("doc_type") == "court_judgment":
-                        st = "convicted"
-                    elif prov_c["verification_status"] == "unverified_secondary" and llm_ls == "fact":
-                        st = "alleged"
-
-                    raw_llm_claim = str(prov_c.get("claim") or f"Factual evidentiary claim regarding {topic}")
-                    if "विकल्प" in raw_llm_claim:
-                        raw_llm_claim = raw_llm_claim.replace("विकल्प", "선택권" if market == "KR" else ("選択肢" if market == "JA" else "lựa chọn"))
-                    raw_llm_claim = re.sub(r"[\u0900-\u097F]+", "", raw_llm_claim)
-                    raw_llm_claim = re.sub(r"\s+", " ", raw_llm_claim).strip()
-
-                    matched_gc = None
-                    if g_claims_raw:
-                        for gc in g_claims_raw:
-                            if gc.get("source_url") and gc.get("source_url") == src_url:
-                                matched_gc = gc
-                                break
-                            gc_words = set(re.findall(r"\w{4,}", str(gc.get("claim", "")).lower()))
-                            c_words = set(re.findall(r"\w{4,}", str(raw_llm_claim).lower()))
-                            if len(gc_words & c_words) >= 2:
-                                matched_gc = gc
-                                break
-
-                    final_causal_role = prov_c.get("causal_role")
-                    final_mechanism = prov_c.get("mechanism") or c.get("mechanism")
-                    final_act_target = prov_c.get("act_target") or c.get("act_target")
-
-                    if matched_gc:
-                        if matched_gc.get("causal_role") and (not final_causal_role or final_causal_role in ("background_context", "unknown")):
-                            if prov_c.get("verification_status") in ("verified_primary", "corroborated_secondary"):
-                                final_causal_role = matched_gc["causal_role"]
-                        if matched_gc.get("mechanism") and not final_mechanism:
-                            final_mechanism = matched_gc["mechanism"]
-                        if matched_gc.get("act_target") and not final_act_target:
-                            final_act_target = matched_gc["act_target"]
-
-                    ledger.append(EvidenceClaim(
-                        claim_id=c_id,
-                        claim=raw_llm_claim,
-                        source_url=src_url,
-                        source_name=prov_c.get("source_name", ""),
-                        source_type=prov_c.get("source_type", "press"),
-                        doc_type=prov_c.get("doc_type", "unknown"),
-                        speaker=prov_c.get("speaker"),
-                        date=prov_c.get("date") or c.get("date"),
-                        legal_status=st,
-                        procedural_status=prov_c.get("procedural_status", "unknown"),
-                        verification_status=prov_c.get("verification_status", "unverified_secondary"),
-                        credibility_tier=prov_c.get("credibility_tier", "unconfirmed_claim"),
-                        evidence_tier=prov_c.get("evidence_tier", "secondary"),
-                        causal_role=final_causal_role or "background_context",
-                        scope=prov_c.get("scope"),
-                        mechanism=final_mechanism,
-                        act_target=final_act_target,
-                        confidence=prov_c.get("confidence", "low"),
-                    ))
-
-                if ctx.dry_run and doc_outcome and len(ledger) < 4:
-                    outcome_covered = any(
-                        len(set(c.claim.lower().split()) & set(doc_outcome.lower().split())) >= 4
-                        for c in ledger
-                    )
-                    if not outcome_covered:
-                        c_id = f"C{len(ledger) + 1:03d}"
-                        out_prov = _classify_llm_claim(
-                            {"claim": doc_outcome, "source": "Ideation Synthesis", "source_url": ""},
-                            market=market,
-                        )
-                        ledger.append(EvidenceClaim(
-                            claim_id=c_id,
-                            claim=doc_outcome,
-                            source_url=out_prov.get("source_url") or "",
-                            source_name=out_prov.get("source_name") or "Ideation Synthesis",
-                            source_type=out_prov.get("source_type", "press"),
-                            doc_type=out_prov.get("doc_type", "commentary"),
-                            speaker=out_prov.get("speaker"),
-                            date=out_prov.get("date"),
-                            legal_status=out_prov.get("legal_status", "alleged"),
-                            procedural_status=out_prov.get("procedural_status", "unknown"),
-                            verification_status=out_prov.get("verification_status", "unverified_secondary"),
-                            credibility_tier=out_prov.get("credibility_tier", "unconfirmed_claim"),
-                            evidence_tier=out_prov.get("evidence_tier", "secondary"),
-                            causal_role=out_prov.get("causal_role", "background_context"),
-                            scope=out_prov.get("scope"),
-                            confidence=out_prov.get("confidence", "low"),
+                        claim_text_check = str(prov_c.get("claim", "")).strip().lower()
+                        has_press_lead = any(k in claim_text_check for k in (
+                            "보도에 따르면", "언론에 따르면", "취재에 따르면", "보도됐다", "전해졌다",
+                            "according to reports", "according to press", "according to media", "as reported",
+                            "報道によれば", "報道によると", "theo báo", "báo chí phản ánh"
                         ))
 
-                raw_timeline = parsed_json.get("timeline", [])
-                valid_cids = {c.claim_id for c in ledger}
-                for t in raw_timeline:
-                    t_cids = [cid for cid in t.get("claim_ids", []) if cid in valid_cids]
-                    if not t_cids and ledger:
-                        t_cids = [ledger[0].claim_id]
-                    timeline.append(TimelineEvent(
-                        date=t.get("date", "2026-01-01"),
-                        event=t.get("event", f"Key event in {topic} timeline"),
-                        claim_ids=t_cids,
-                    ))
+                        if is_off_portal and not has_press_lead:
+                            if any(x in (src_url + src_name_check).lower() for x in ("justice.gov", "department of justice", "antitrust division")):
+                                prov_c["source_type"] = "regulator" if "antitrust" in (src_url + src_name_check).lower() else "gov"
+                            else:
+                                prov_c["source_type"] = "gov" if prov_c.get("source_type") not in ("court", "regulator") else prov_c.get("source_type")
+                            if prov_c.get("doc_type") in ("unknown", "rss_snippet", None, ""):
+                                prov_c["doc_type"] = "regulatory_notice"
+                            prov_c["verification_status"] = "verified_primary"
+                            prov_c["evidence_tier"] = "primary"
+                            if prov_c.get("credibility_tier") in ("unconfirmed_claim", "press_allegation", None, ""):
+                                prov_c["credibility_tier"] = "official_regulation"
+                            prov_c["confidence"] = "high"
+                        elif is_rep_press or (is_off_portal and has_press_lead):
+                            prov_c["source_type"] = "press"
+                            if prov_c.get("doc_type") in ("unknown", "rss_snippet", None, ""):
+                                prov_c["doc_type"] = "news_article"
+                            prov_c["verification_status"] = "corroborated_secondary"
+                            prov_c["evidence_tier"] = "secondary"
+                            prov_c["credibility_tier"] = "press_allegation"
+                            if has_press_lead:
+                                prov_c["legal_status"] = "alleged"
+                        elif is_rss_hit:
+                            # Genuinely unverified anonymous RSS snippet or unknown aggregator
+                            prov_c["verification_status"] = "unverified_secondary"
+                            prov_c["evidence_tier"] = "secondary"
+                            prov_c["credibility_tier"] = "unconfirmed_claim"
+                            prov_c["confidence"] = "low"
+                            if prov_c.get("causal_role") == "primary_catalyst":
+                                prov_c["causal_role"] = "background_context"
+
+                        # Preserve explicit valid legal_status only when provenance supports it
+                        llm_ls = str(c.get("legal_status", "")).lower()
+                        st = prov_c["legal_status"]
+                        if llm_ls in ("charged", "settled", "alleged") and prov_c["verification_status"] != "unverified_secondary":
+                            st = llm_ls
+                        elif llm_ls == "convicted" and prov_c.get("doc_type") == "court_judgment":
+                            st = "convicted"
+                        elif prov_c["verification_status"] == "unverified_secondary" and llm_ls == "fact":
+                            st = "alleged"
+
+                        raw_llm_claim = str(prov_c.get("claim") or f"Factual evidentiary claim regarding {topic}")
+                        if "विकल्प" in raw_llm_claim:
+                            raw_llm_claim = raw_llm_claim.replace("विकल्प", "선택권" if market == "KR" else ("選択肢" if market == "JA" else "lựa chọn"))
+                        raw_llm_claim = re.sub(r"[\u0900-\u097F]+", "", raw_llm_claim)
+                        raw_llm_claim = re.sub(r"\s+", " ", raw_llm_claim).strip()
+
+                        matched_gc = None
+                        if g_claims_raw:
+                            for gc in g_claims_raw:
+                                if gc.get("source_url") and gc.get("source_url") == src_url:
+                                    matched_gc = gc
+                                    break
+                                gc_words = set(re.findall(r"\w{4,}", str(gc.get("claim", "")).lower()))
+                                c_words = set(re.findall(r"\w{4,}", str(raw_llm_claim).lower()))
+                                if len(gc_words & c_words) >= 2:
+                                    matched_gc = gc
+                                    break
+
+                        final_causal_role = prov_c.get("causal_role")
+                        final_mechanism = prov_c.get("mechanism") or c.get("mechanism")
+                        final_act_target = prov_c.get("act_target") or c.get("act_target")
+
+                        if matched_gc:
+                            if matched_gc.get("causal_role") and (not final_causal_role or final_causal_role in ("background_context", "unknown")):
+                                if prov_c.get("verification_status") in ("verified_primary", "corroborated_secondary"):
+                                    final_causal_role = matched_gc["causal_role"]
+                            if matched_gc.get("mechanism") and not final_mechanism:
+                                final_mechanism = matched_gc["mechanism"]
+                            if matched_gc.get("act_target") and not final_act_target:
+                                final_act_target = matched_gc["act_target"]
+
+                        built_ledger.append(EvidenceClaim(
+                            claim_id=c_id,
+                            claim=raw_llm_claim,
+                            source_url=src_url,
+                            source_name=prov_c.get("source_name", ""),
+                            source_type=prov_c.get("source_type", "press"),
+                            doc_type=prov_c.get("doc_type", "unknown"),
+                            speaker=prov_c.get("speaker"),
+                            date=prov_c.get("date") or c.get("date"),
+                            legal_status=st,
+                            procedural_status=prov_c.get("procedural_status", "unknown"),
+                            verification_status=prov_c.get("verification_status", "unverified_secondary"),
+                            credibility_tier=prov_c.get("credibility_tier", "unconfirmed_claim"),
+                            evidence_tier=prov_c.get("evidence_tier", "secondary"),
+                            causal_role=final_causal_role or "background_context",
+                            scope=prov_c.get("scope"),
+                            mechanism=final_mechanism,
+                            act_target=final_act_target,
+                            confidence=prov_c.get("confidence", "low"),
+                        ))
+
+                    if ctx.dry_run and doc_outcome and len(built_ledger) < 4:
+                        outcome_covered = any(
+                            len(set(c.claim.lower().split()) & set(doc_outcome.lower().split())) >= 4
+                            for c in built_ledger
+                        )
+                        if not outcome_covered:
+                            c_id = f"C{len(built_ledger) + 1:03d}"
+                            out_prov = _classify_llm_claim(
+                                {"claim": doc_outcome, "source": "Ideation Synthesis", "source_url": ""},
+                                market=market,
+                            )
+                            built_ledger.append(EvidenceClaim(
+                                claim_id=c_id,
+                                claim=doc_outcome,
+                                source_url=out_prov.get("source_url") or "",
+                                source_name=out_prov.get("source_name") or "Ideation Synthesis",
+                                source_type=out_prov.get("source_type", "press"),
+                                doc_type=out_prov.get("doc_type", "commentary"),
+                                speaker=out_prov.get("speaker"),
+                                date=out_prov.get("date"),
+                                legal_status=out_prov.get("legal_status", "alleged"),
+                                procedural_status=out_prov.get("procedural_status", "unknown"),
+                                verification_status=out_prov.get("verification_status", "unverified_secondary"),
+                                credibility_tier=out_prov.get("credibility_tier", "unconfirmed_claim"),
+                                evidence_tier=out_prov.get("evidence_tier", "secondary"),
+                                causal_role=out_prov.get("causal_role", "background_context"),
+                                scope=out_prov.get("scope"),
+                                confidence=out_prov.get("confidence", "low"),
+                            ))
+
+                    raw_timeline = parsed_obj.get("timeline", []) if isinstance(parsed_obj, dict) else []
+                    valid_cids = {c.claim_id for c in built_ledger}
+                    for t in raw_timeline:
+                        if not isinstance(t, dict):
+                            continue
+                        t_cids = [cid for cid in t.get("claim_ids", []) if cid in valid_cids]
+                        if not t_cids and built_ledger:
+                            t_cids = [built_ledger[0].claim_id]
+                        built_timeline.append(TimelineEvent(
+                            date=t.get("date", "2026-01-01"),
+                            event=t.get("event", f"Key event in {topic} timeline"),
+                            claim_ids=t_cids,
+                        ))
+                    return built_ledger, built_timeline
+
+                ledger, timeline = _build_ledger_and_timeline(parsed_json)
+
+                # Deterministic Anti-Statute-Hijack & Case-Timeline balance check + 1 targeted self-repair
+                bal_ok, bal_issues, bal_summary = _check_s02_balance(
+                    [],
+                    [c.model_dump() for c in ledger],
+                    timeline=[t.model_dump() for t in timeline],
+                    market=market,
+                )
+                if len(ledger) >= 6 and not bal_ok:
+                    logger.warning(f"[S02_RESEARCH] Ledger/timeline balance check failed ({bal_issues}); retrying once with targeted feedback.")
+                    repair_prompt = (
+                        f"{user_prompt}\n\n"
+                        "SELF-CORRECTION REQUIRED — FIX ALL ISSUES BELOW:\n- "
+                        + "\n- ".join(bal_issues)
+                        + "\n- Retain at most 2-3 'statute' claims (<= 30%) and include all major concrete case events, stock/financial impacts, corporate history, and prior legal/regulatory milestones from GROUNDING INTEL CLAIMS & CAUSAL EPOCHS."
+                        + "\n- Ensure 'timeline' has >= 3 chronological case events spanning history -> trigger -> aftermath."
+                        + "\n- Use standard Arabic numerals (400, 8%, 2026-11-30, 제76조의2), NEVER spelled-out number words."
+                        + "\nReturn ONLY valid JSON starting with { and ending with }."
+                    )
+                    try:
+                        repair_resp = gateway.call_llm(
+                            prompt=repair_prompt,
+                            model="gpt-6.1-sol",
+                            system_prompt=system_prompt,
+                            max_tokens=6500,
+                            temperature=0.25,
+                            fallback="claude-v4.1-flash",
+                        )
+                        repaired_json = parse_llm_json(repair_resp)
+                        rep_ledger, rep_timeline = _build_ledger_and_timeline(repaired_json)
+                        if rep_ledger:
+                            rep_ok, _, rep_summary = _check_s02_balance(
+                                [],
+                                [c.model_dump() for c in rep_ledger],
+                                timeline=[t.model_dump() for t in rep_timeline],
+                                market=market,
+                            )
+                            improved = (
+                                rep_ok
+                                or rep_summary["statute_ratio"] < bal_summary["statute_ratio"]
+                                or (rep_summary.get("case_timeline_events") or 0) > (bal_summary.get("case_timeline_events") or 0)
+                            )
+                            if improved:
+                                ledger, timeline = rep_ledger, rep_timeline
+                                logger.info(
+                                    f"[S02_RESEARCH] Self-repair improved ledger balance: "
+                                    f"statute_ratio={rep_summary['statute_ratio']:.0%}, case_timeline_events={rep_summary.get('case_timeline_events')}."
+                                )
+                    except Exception as _rep_err:
+                        logger.warning(f"[S02_RESEARCH] Balance repair attempt skipped: {_rep_err}")
             except Exception as _research_err:
                 import logging
                 logging.getLogger(__name__).warning(f"[S02_RESEARCH] LLM research call failed: {_research_err}, using resilient dynamic evidence ledger.")
                 ledger = []
                 timeline = []
+            finally:
+                try:
+                    llm_telemetry = gateway.end_stage_telemetry()
+                except Exception:
+                    pass
 
         if not ledger:
             if not ctx.dry_run:
@@ -1097,13 +1201,26 @@ def run(ctx: RunContext) -> StageArtifact:
                         cleaned_tl.append(te)
                 timeline = cleaned_tl
 
-        # Extract dynamic key entities from claims, grounding intel, and antagonist
+        # Extract dynamic key entities from antagonist + non-statute claim entities (excluding press outlet names)
+        from app.services.story_provenance_engine import (
+            extract_claim_elements as _extract_s02_elems,
+            is_reputable_press_domain as _is_press_outlet,
+            summarize_evidence_provenance,
+        )
+
         extracted_entities = [antagonist_name] if antagonist_name else []
-        if grounding_intel:
-            for c in grounding_intel.get("claims", []):
-                s_name = c.get("source")
-                if s_name and s_name not in extracted_entities and len(extracted_entities) < 4:
-                    extracted_entities.append(s_name)
+        for c in ledger:
+            if getattr(c, "doc_type", "") == "statute":
+                continue
+            for ent in _extract_s02_elems(str(getattr(c, "claim", ""))).get("entities", []):
+                if ent and not _is_press_outlet("", str(ent)) and ent not in extracted_entities and len(extracted_entities) < 4:
+                    extracted_entities.append(ent)
+        if len(extracted_entities) < 4:
+            for c in ledger:
+                if getattr(c, "source_type", "press") != "press" and getattr(c, "source_name", None):
+                    s_name = str(c.source_name).strip()
+                    if s_name and not _is_press_outlet("", s_name) and s_name not in extracted_entities and len(extracted_entities) < 4:
+                        extracted_entities.append(s_name)
         if len(extracted_entities) < 3:
             if market == "KR":
                 extracted_entities.extend(["감독 당국", "시장 거래 상대방"])
@@ -1115,7 +1232,7 @@ def run(ctx: RunContext) -> StageArtifact:
                 extracted_entities.extend(["Regulatory Authorities", "Market Counterparties"])
         extracted_entities = list(dict.fromkeys(extracted_entities))[:4]
 
-        # Market-aware verified anchor, metric, and competitor vacuums
+        # Market-aware verified anchor, metric, and competitor vacuums (seeded from B1 gap when available)
         if market == "KR":
             v_anchor = f"{topic} 공식 검증 실증 분석 자료"
             g_metric = f"{len(ledger)}건의 공공 기록 및 언론 검증 팩트체크 완료"
@@ -1145,8 +1262,17 @@ def run(ctx: RunContext) -> StageArtifact:
                 f"Zero forensic breakdown resolving the core paradox: {central_q}"
             ]
 
+        if b1_strategy:
+            b1_vacs: List[str] = []
+            for k in ("competitor_differentiation_gap", "competitor_gap", "specific_viral_angle"):
+                val = str(b1_strategy.get(k) or "").strip()
+                if val and val not in b1_vacs:
+                    b1_vacs.append(val)
+            if b1_vacs:
+                comp_vacs = b1_vacs
+
         story_research = StoryResearchPayload(
-            preset=preset_raw if preset_raw in ("story_forensic", "vox_narrative") else "story_forensic",
+            preset=preset_raw if preset_raw in ("story_forensic", "vox_narrative", "papercut_stopmotion") else "story_forensic",
             topic=topic,
             evidence_ledger=ledger,
             timeline=timeline,
@@ -1161,7 +1287,6 @@ def run(ctx: RunContext) -> StageArtifact:
             competitor_vacuums=comp_vacs,
             status="APPROVED",
         )
-        from app.services.story_provenance_engine import summarize_evidence_provenance
 
         payload = story_research.model_dump()
         payload["evidence_summary"] = summarize_evidence_provenance(payload.get("evidence_ledger", []))
@@ -1185,7 +1310,10 @@ def run(ctx: RunContext) -> StageArtifact:
 
     prov = Provenance(
         generator="stages.s02_research",
-        latency_sec=round(time.time() - start_ts, 2)
+        model_name=llm_telemetry.get("model_name"),
+        cost_usd=float(llm_telemetry.get("cost_usd", 0.0) or 0.0),
+        total_tokens=int(llm_telemetry.get("total_tokens", 0) or 0),
+        latency_sec=round(time.time() - start_ts, 2),
     )
 
     artifact = StageArtifact(

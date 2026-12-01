@@ -2396,12 +2396,15 @@ def run(ctx: RunContext) -> StageArtifact:
 
     preset_raw = (getattr(ctx.preset, "name", ctx.preset) if ctx.preset else getattr(getattr(ctx, "manifest", None), "preset", None)) or "story_forensic"
     is_story = bool(preset_raw in ("story_forensic", "vox_narrative", "papercut_stopmotion"))
+    llm_telemetry: Dict[str, Any] = {"model_name": None, "total_tokens": 0, "cost_usd": 0.0}
 
     if is_story:
         from app.schemas.story_contracts import EvidenceClaim, StorySceneLine, StoryScriptBeat, StoryScriptPayload
         from app.services.story_provenance_engine import (
             audit_statement_claim_alignment,
+            check_audit_speak_leakage,
             check_market_entity_appropriateness,
+            check_narrative_case_balance,
             check_target_market_language_purity,
         )
         from core.llm_json import parse_llm_json
@@ -2412,7 +2415,7 @@ def run(ctx: RunContext) -> StageArtifact:
             get_market_unit_bounds,
         )
 
-        # Pull S01 ideation context cleanly if available so central_question is never unbound
+        # Pull S01 ideation & optional B1 viral strategy context cleanly
         s1_art_path = ctx.paths.artifact_file(StageID.S1_IDEATION.value)
         s1_payload: Dict[str, Any] = {}
         if s1_art_path.exists():
@@ -2421,7 +2424,27 @@ def run(ctx: RunContext) -> StageArtifact:
             except Exception as exc:
                 logger.debug(f"[S03_SCRIPT] Notice reading S01 context: {exc}")
 
+        b1_strategy: Dict[str, Any] = {}
+        pb1_path = ctx.paths.root / "pending_task_b1.json"
+        if pb1_path.is_file():
+            try:
+                pb1_loaded = json.loads(pb1_path.read_text(encoding="utf-8"))
+                if isinstance(pb1_loaded, dict):
+                    b1_strategy = pb1_loaded
+            except Exception as _pb1_err:
+                logger.debug(f"[S03_SCRIPT] Notice reading pending_task_b1.json: {_pb1_err}")
+
         w_title = s2_art.payload.get("title_working") or s1_payload.get("title_working") or s2_art.payload.get("topic") or topic
+        resolved_title = str(
+            b1_strategy.get("title_a")
+            or b1_strategy.get("topic")
+            or w_title
+            or topic
+            or ctx.run_id
+        ).strip()
+        s02_timeline: List[Dict[str, Any]] = [
+            t for t in (s2_art.payload.get("timeline") or []) if isinstance(t, dict)
+        ]
         c_quest = (
             s2_art.payload.get("central_question")
             or s1_payload.get("central_question")
@@ -3067,15 +3090,33 @@ def run(ctx: RunContext) -> StageArtifact:
                 from app.services.model_gateway import get_global_gateway
 
                 gateway = get_global_gateway()
+                gateway.begin_stage_telemetry()
                 ledger_for_prompt = [c.model_dump() for c in evidence_ledger]
                 user_prompt = (
                     f"Target Market: {market}\n"
+                    f"Preset Style: {preset_raw}\n"
                     f"Topic: {topic}\n"
-                    f"Working Title: {w_title}\n"
+                    f"Working Title: {resolved_title}\n"
                     f"Central Investigative Question: {c_quest}\n"
                     f"Evidence Ledger (preserve verification_status, doc_type, speaker, procedural_status, scope):\n"
                     f"{json.dumps(ledger_for_prompt, indent=2, ensure_ascii=False)}\n\n"
                 )
+                if s02_timeline:
+                    user_prompt += (
+                        f"Chronological Case Timeline (weave real historical -> trigger -> aftermath arc):\n"
+                        f"{json.dumps(s02_timeline, indent=2, ensure_ascii=False)}\n\n"
+                    )
+                if b1_strategy:
+                    b1_brief = {
+                        k: b1_strategy.get(k)
+                        for k in ("specific_viral_angle", "competitor_differentiation_gap", "story_direction_5_arcs")
+                        if b1_strategy.get(k)
+                    }
+                    if b1_brief:
+                        user_prompt += (
+                            f"B1 Editorial Hook & 5-Arc Viral Direction:\n"
+                            f"{json.dumps(b1_brief, indent=2, ensure_ascii=False)}\n\n"
+                        )
                 if market == "KR":
                     user_prompt += (
                         "CRITICAL LANGUAGE & PROVENANCE MANDATE FOR KOREAN (KR) MARKET:\n"
@@ -3096,7 +3137,8 @@ def run(ctx: RunContext) -> StageArtifact:
                         "   - When citing analytical findings or allegations, use softened reported verbs ('넘겼다는 분석입니다', '넘긴 것으로 전해졌습니다'), NEVER definitive past tense ('넘겼습니다').\n"
                         "6. SOURCE SPECIFICITY & CLAIM INTEGRITY (S04 Audit Strict Gate):\n"
                         "   - Name the exact media outlet (source_name) in EVERY press/secondary sentence; NEVER attribute unverified, RSS, or foreign press claims directly to government ministries, regulators, or financial institutions without naming the outlet and marking unverified status ('<매체명>의 확인되지 않은 초기 보도에 따르면' / '미확인 보도인 <매체명>에 따르면').\n"
-                        "   - Preserve each single claim's exact causal polarity, participants, scope, and numeric figure verbatim; keep full agency titles (e.g. '고용노동부') alongside statutory nouns; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위'), preserve event sequence anchors (e.g. '보도 직후' vs event itself); NEVER write '공식 발표' when stating official documents are absent (write '공식 문건'); NEVER invent ungrounded dates or scene-setting phrases.\n"
+                        "   - Preserve each single claim's exact causal polarity, participants, scope, and Arabic numeric figures verbatim (e.g. '400명', '8%', '제76조의2', '1,000만 원'); keep full agency titles (e.g. '고용노동부') alongside statutory nouns; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위').\n"
+                        "   - NEVER read internal audit caveats or missing-document excuses aloud (STRICTLY FORBIDDEN: '공식 문건은 확보되지 않았습니다', '기사 원문은 확보되지 않았습니다', '자료 제출 요구서나 조사 기록은 확보되지 않았습니다', '집계 피드'). Report allegations cleanly in journalistic register without meta-apologies.\n"
                         "   - Every factual line across ALL 5 beats (including B5_aftermath) MUST carry matching claim_ids; ONLY 2-6 word pattern interrupts or one short closing question may omit claim_ids.\n\n"
                     )
                 elif market == "JA":
@@ -3155,9 +3197,11 @@ def run(ctx: RunContext) -> StageArtifact:
                     except (OSError, json.JSONDecodeError) as _fb_err:
                         logger.debug(f"[S03_SCRIPT] Notice loading prior S04 feedback: {_fb_err}")
                 user_prompt += (
-                    "MANDATORY GROUNDING & CAUSAL DISCIPLINE (Rule 130 & 131):\n"
+                    "MANDATORY GROUNDING, ANTI-TEXTBOOK & VISUALIZABILITY DISCIPLINE (Rule 130 & 131):\n"
                     f"- Cover at least {min_req_claims}/{len(evidence_ledger)} distinct claims substantively across the 5 beats (B1_hook, B2_setup, B3_scheme, B4_crack, B5_aftermath).\n"
                     "- Introduce Level 1 primary_catalyst BEFORE dissecting Level 2 transmission_mechanism; preserve exact numeric metrics and causal polarity.\n"
+                    "- ANTI-TEXTBOOK & ANTI-AUDIT-SPEAK CAP: Keep pure statute/law-clause summary lines <= 30% of the script and NEVER write more than 2 consecutive statute lines. NEVER leak internal missing-document disclaimers aloud (no 'official documents were not obtained' / '공식 문건은 확보되지 않았습니다').\n"
+                    "- VISUALIZABLE STORYTELLING (especially for papercut_stopmotion): Foreground concrete corporate actors, market shocks, historical turning points, regulatory probes, and physical document/number imagery across Beats 2–5.\n"
                     "- Use standard Arabic numerals (no spelled-out phonetic digit strings) so TTS timing and visual captions stay synchronized.\n"
                     "- Every line must specify a visual_hook: 'stamp', 'ruler_measure', 'compass_arc', 'cutout', 'red_thread', 'magnifier', 'scissors_cut', or 'grease_pencil'.\n"
                     "TIMELINE & FORMAT MANDATE:\n"
@@ -3422,7 +3466,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     for tok in re.findall(r"\b[A-Z][A-Za-z0-9&\-]{1,}\b", str(ev_d.get("source_name", ""))):
                         grounded_nouns.add(tok)
 
-                def _eval_llm_beats(cand_beats: List[Tuple[str, float, List[StorySceneLine]]]):
+                def _eval_llm_beats(cand_beats: List[Tuple[str, float, List[StorySceneLine]]]) -> Dict[str, Any]:
                     cand_lines = [ln.text for _, _, lns in cand_beats for ln in lns]
                     cand_full = " ".join(cand_lines)
                     cand_timing = estimate_script_speech_duration(cand_lines, market=market, docudrama_tempo=True)
@@ -3457,9 +3501,14 @@ def run(ctx: RunContext) -> StageArtifact:
                                     if not ok_q:
                                         qual_issues.append(f"{ln.line_id}:{cid}:{q_msg}")
                     from stages.s04_critic_script import _detect_repetitive_explainer_filler
+                    flat_line_dicts = [{"line_id": ln.line_id, "text": ln.text, "claim_ids": ln.claim_ids} for _, _, lns in cand_beats for ln in lns]
                     has_filler = _detect_repetitive_explainer_filler(
                         [{"text": ln.text, "claim_ids": ln.claim_ids} for _, _, lns in cand_beats],
                         topic=topic,
+                    )
+                    audit_speak_ok, audit_speak_issues = check_audit_speak_leakage(flat_line_dicts, market=market)
+                    narrative_balance_ok, narrative_balance_issues, _ = check_narrative_case_balance(
+                        beats_dicts, evidence_raw, timeline=s02_timeline, market=market
                     )
                     from app.services.story_provenance_engine import has_entity_or_metric_signal as _has_sig
                     has_hollow_line = any(
@@ -3487,18 +3536,41 @@ def run(ctx: RunContext) -> StageArtifact:
                         and not has_filler
                         and not has_hollow_line
                         and not has_b1_b5_redundancy
+                        and audit_speak_ok
+                        and narrative_balance_ok
                         and align_res.get("passed", False)
                     )
-                    return passed, cand_timing, cand_dur, b1_dur, b1_dur_ok, units_ok, lang_ok, lang_issues, ent_ok, ent_issues, qual_issues, b1_ok, dur_ok, align_res, has_filler, has_b1_b5_redundancy
+                    return {
+                        "passed": passed,
+                        "cand_timing": cand_timing,
+                        "cand_dur": cand_dur,
+                        "b1_dur": b1_dur,
+                        "b1_dur_ok": b1_dur_ok,
+                        "units_ok": units_ok,
+                        "lang_ok": lang_ok,
+                        "lang_issues": lang_issues,
+                        "ent_ok": ent_ok,
+                        "ent_issues": ent_issues,
+                        "qual_issues": qual_issues,
+                        "b1_ok": b1_ok,
+                        "dur_ok": dur_ok,
+                        "align_res": align_res,
+                        "has_filler": has_filler,
+                        "has_b1_b5_redundancy": has_b1_b5_redundancy,
+                        "audit_speak_ok": audit_speak_ok,
+                        "audit_speak_issues": audit_speak_issues,
+                        "narrative_balance_ok": narrative_balance_ok,
+                        "narrative_balance_issues": narrative_balance_issues,
+                    }
 
                 raw_response = gateway.call_llm(
                     prompt=user_prompt,
-                    model="claude-sonnet-5-5",
+                    model="gpt-6.1-sol",
                     system_prompt=system_prompt,
-                    max_tokens=4096,
+                    max_tokens=8192,
                     temperature=0.3,
                     timeout=120.0,
-                    fallback="gpt-6.1-sol",
+                    fallback="claude-sonnet-5-5",
                 )
                 try:
                     llm_beats = _parse_and_build_llm_beats(raw_response)
@@ -3506,7 +3578,21 @@ def run(ctx: RunContext) -> StageArtifact:
                 except ValueError as _parse_err1:
                     logger.warning(f"[S03_SCRIPT] Attempt 1 JSON parsing issue: {_parse_err1}")
                     llm_beats = []
-                passed_pre, cand_timing, cand_dur, b1_dur, b1_dur_ok, units_ok, lang_ok, lang_issues, ent_ok, ent_issues, qual_issues, b1_ok, dur_ok, align_res, has_filler, has_b1_b5_redundancy = _eval_llm_beats(llm_beats)
+                eval_res = _eval_llm_beats(llm_beats)
+                passed_pre = eval_res["passed"]
+                cand_timing = eval_res["cand_timing"]
+                cand_dur = eval_res["cand_dur"]
+                b1_dur = eval_res["b1_dur"]
+                b1_dur_ok = eval_res["b1_dur_ok"]
+                units_ok = eval_res["units_ok"]
+                lang_ok = eval_res["lang_ok"]
+                lang_issues = eval_res["lang_issues"]
+                ent_ok = eval_res["ent_ok"]
+                ent_issues = eval_res["ent_issues"]
+                qual_issues = eval_res["qual_issues"]
+                b1_ok = eval_res["b1_ok"]
+                dur_ok = eval_res["dur_ok"]
+                align_res = eval_res["align_res"]
 
                 if not passed_pre and (
                     len(llm_beats) == 5
@@ -3514,7 +3600,9 @@ def run(ctx: RunContext) -> StageArtifact:
                     and lang_ok
                     and ent_ok
                     and dur_ok
-                    and not has_b1_b5_redundancy
+                    and not eval_res["has_b1_b5_redundancy"]
+                    and eval_res["audit_speak_ok"]
+                    and eval_res["narrative_balance_ok"]
                     and len(qual_issues) <= 2
                     and align_res.get("coverage_ok")
                 ):
@@ -3522,10 +3610,14 @@ def run(ctx: RunContext) -> StageArtifact:
 
                 if not passed_pre:
                     repair_notes: List[str] = []
-                    if has_filler:
+                    if eval_res["has_filler"]:
                         repair_notes.append("Repetitive attribution disclaimers or repetitive sentence openings detected. Vary sentence beginnings and qualify assertions naturally in sentence predicates (~한 것으로 보도됐습니다 / ~한 것으로 전해졌습니다).")
-                    if has_b1_b5_redundancy:
+                    if eval_res["has_b1_b5_redundancy"]:
                         repair_notes.append("Do NOT repeat Beat 1 claims in Beat 5. Beat 5 must focus on ongoing reform, systemic consequences, and living warning.")
+                    if not eval_res["audit_speak_ok"]:
+                        repair_notes.append(f"Remove internal audit/missing-document disclaimers from spoken lines: {eval_res['audit_speak_issues'][:3]}")
+                    if not eval_res["narrative_balance_ok"]:
+                        repair_notes.append(f"Too statute-heavy / non-narrative: {eval_res['narrative_balance_issues'][:3]}. Keep statute lines <= 30% and focus on case events & concrete visualizable facts.")
                     if not dur_ok or not units_ok:
                         if cand_timing["spoken_units"] < prompt_u_min or cand_dur < d_min:
                             shortfall = max(1, prompt_u_min - int(cand_timing["spoken_units"]))
@@ -3574,13 +3666,13 @@ def run(ctx: RunContext) -> StageArtifact:
                         + "\n- ".join(repair_notes)
                         + "\nReturn ONLY corrected valid JSON starting with { and ending with }."
                     )
-                    retry_model = "gpt-6.1-sol" if len(llm_beats) == 0 else "claude-sonnet-5-5"
-                    retry_fallback = "claude-sonnet-5-5" if retry_model == "gpt-6.1-sol" else "claude-v4.1-flash"
+                    retry_model = "claude-sonnet-5-5" if len(llm_beats) > 0 else "gpt-6.1-sol"
+                    retry_fallback = "gpt-6.1-sol" if retry_model == "claude-sonnet-5-5" else "claude-v4.1-flash"
                     raw_retry = gateway.call_llm(
                         prompt=repair_prompt,
                         model=retry_model,
                         system_prompt=system_prompt,
-                        max_tokens=4096,
+                        max_tokens=8192,
                         temperature=0.35 if (not units_ok or not dur_ok) else 0.2,
                         timeout=120.0,
                         fallback=retry_fallback,
@@ -3591,21 +3683,25 @@ def run(ctx: RunContext) -> StageArtifact:
                     except ValueError as _parse_err2:
                         logger.warning(f"[S03_SCRIPT] Attempt 2 JSON parsing issue ({retry_model}): {_parse_err2}")
                         llm_beats_retry = []
-                    passed_retry, cand_timing_r, cand_dur_r, b1_dur_r, b1_dur_ok_r, units_ok_r, lang_ok_r, lang_issues_r, ent_ok_r, ent_issues_r, qual_issues_r, b1_ok_r, dur_ok_r, align_res_r, has_filler_r, has_b1_b5_redundancy_r = _eval_llm_beats(llm_beats_retry)
-                    if passed_retry or (
+                    eval_r = _eval_llm_beats(llm_beats_retry)
+                    if eval_r["passed"] or (
                         len(llm_beats_retry) == 5
-                        and b1_ok_r
-                        and lang_ok_r
-                        and ent_ok_r
-                        and dur_ok_r
-                        and not has_b1_b5_redundancy_r
-                        and len(qual_issues_r) <= 2
-                        and align_res_r.get("coverage_ok")
+                        and eval_r["b1_ok"]
+                        and eval_r["lang_ok"]
+                        and eval_r["ent_ok"]
+                        and eval_r["dur_ok"]
+                        and not eval_r["has_b1_b5_redundancy"]
+                        and eval_r["audit_speak_ok"]
+                        and eval_r["narrative_balance_ok"]
+                        and len(eval_r["qual_issues"]) <= 2
+                        and eval_r["align_res"].get("coverage_ok")
                     ):
                         llm_beats = llm_beats_retry
-                        cand_timing, cand_dur, b1_dur, b1_dur_ok, units_ok = cand_timing_r, cand_dur_r, b1_dur_r, b1_dur_ok_r, units_ok_r
+                        cand_timing, cand_dur, b1_dur, b1_dur_ok, units_ok = (
+                            eval_r["cand_timing"], eval_r["cand_dur"], eval_r["b1_dur"], eval_r["b1_dur_ok"], eval_r["units_ok"]
+                        )
                         lang_ok, lang_issues, ent_ok, ent_issues, qual_issues, b1_ok, dur_ok, align_res = (
-                            lang_ok_r, lang_issues_r, ent_ok_r, ent_issues_r, qual_issues_r, b1_ok_r, dur_ok_r, align_res_r
+                            eval_r["lang_ok"], eval_r["lang_issues"], eval_r["ent_ok"], eval_r["ent_issues"], eval_r["qual_issues"], eval_r["b1_ok"], eval_r["dur_ok"], eval_r["align_res"]
                         )
                         passed_pre = True
 
@@ -3626,6 +3722,11 @@ def run(ctx: RunContext) -> StageArtifact:
             except Exception as _llm_err:
                 logger.warning(f"[S03_SCRIPT] LLM call/parsing failed: {_llm_err}. Falling back to provenance-grounded builder.")
                 raw_beats = []
+            finally:
+                try:
+                    llm_telemetry = gateway.end_stage_telemetry()
+                except Exception:
+                    pass
 
         if not raw_beats:
             raw_beats = _build_grounded_story_beats(
@@ -3866,12 +3967,13 @@ def run(ctx: RunContext) -> StageArtifact:
         script_sha = hashlib.sha256(full_script_text.encode("utf-8")).hexdigest()
 
         story_payload = StoryScriptPayload(
-            preset=preset_raw if preset_raw in ("story_forensic", "vox_narrative") else "story_forensic",
+            preset=preset_raw if preset_raw in ("story_forensic", "vox_narrative", "papercut_stopmotion") else "story_forensic",
             topic=topic,
+            title=resolved_title,
             total_words=total_words,
             est_duration_s=est_duration,
             beats=story_beats,
-            scenes=[s.model_dump() for s in scenes],
+            scenes=[s.model_dump(exclude_none=True) for s in scenes],
             total_scenes=len(scenes),
             script_text=full_script_text,
             evidence_ledger=evidence_ledger,
@@ -3973,7 +4075,10 @@ def run(ctx: RunContext) -> StageArtifact:
 
     prov = Provenance(
         generator="stages.s03_script",
-        latency_sec=round(time.time() - start_ts, 2)
+        model_name=llm_telemetry.get("model_name"),
+        cost_usd=float(llm_telemetry.get("cost_usd", 0.0) or 0.0),
+        total_tokens=int(llm_telemetry.get("total_tokens", 0) or 0),
+        latency_sec=round(time.time() - start_ts, 2),
     )
 
     artifact = StageArtifact(

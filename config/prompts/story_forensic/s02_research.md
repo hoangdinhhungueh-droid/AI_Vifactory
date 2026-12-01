@@ -16,8 +16,11 @@ Given the approved ideation topic, compile an exhaustive, timestamped `evidence_
    - `corroborated_secondary` (`secondary`): Credible direct institutional press or multi-source confirmation.
    - `unverified_secondary` (`secondary`/`tertiary`): Single press snippet or aggregator feed not yet corroborated by primary records.
 4. `causal_role` (Rule 130): Explicitly tag `primary_catalyst` (Level 1 objective trigger event) vs `transmission_mechanism` (Level 2 systemic feedback/policy loophole) vs `background_context`, plus `scope` (geographic/institutional scope of the claim).
-5. **Topical Relevance Mandate**: Exclude raw RSS/search snippets whose core subject is an unrelated market, asset class, or side story that merely shares a generic keyword (e.g., "loss", "crisis", "fund") without directly addressing the episode's `topic`, `central_question`, or `scheme_mechanism_summary`.
-6. Every timeline entry must link to valid `claim_ids`.
+5. **Topical Relevance & Case-First Evidence Mandate**:
+   - Exclude raw RSS/search snippets whose core subject is an unrelated market, asset class, or side story that merely shares a generic keyword (e.g., "loss", "crisis", "fund") without directly addressing the episode's `topic`, `central_question`, or `scheme_mechanism_summary`.
+   - **Anti-Statute-Hijack Cap (CRITICAL)**: Keep enacted law/statute background claims (`doc_type: "statute"`) strictly to **at most 2–3 claims (`<= 30%` of the ledger)**. At least **70% of the ledger MUST be concrete, case-specific facts and chronological events** (trigger event, intraday stock/financial impact, historical corporate precedents, safety/labor incidents, prior court rulings, regulatory probes, union/stakeholder reactions) drawn from the provided grounding dossier and causal epochs. NEVER pad the ledger with 8–10 dry statutory clauses!
+   - **Standard Arabic Numerals**: Always write numbers, percentages, dates, monetary values, and statutory article numbers using standard Arabic digits (e.g., `400`, `8%`, `2026-11-30`, `제76조의2`, `1,000만 원`) rather than spelled-out words.
+6. **Chronological Case Timeline Mandate**: `timeline` MUST contain **at least 3–5 concrete case events** spanning from historical incubation/precedents through the trigger crisis to ongoing aftermath, each linking to valid `claim_ids` (never fill `timeline` primarily with statute enactment dates).
 
 ## Output Schema Requirements
 Produce pure valid JSON matching the following contract (Rule 128 Generic Schema):

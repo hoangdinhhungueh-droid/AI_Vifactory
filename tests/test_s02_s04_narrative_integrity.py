@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""tests/test_s02_s04_narrative_integrity.py — Systemic tests for S02-S04 Anti-Goodhart & Narrative Integrity."""
+
+from pathlib import Path
+from unittest.mock import patch
+
+from app.schemas.story_contracts import StoryScriptCriticGates, StoryScriptPayload
+from app.services.model_gateway import ModelGateway
+from app.services.story_provenance_engine import (
+    check_audit_speak_leakage,
+    check_narrative_case_balance,
+    compute_calibrated_script_score,
+    summarize_evidence_provenance,
+)
+from stages.s02_research import _filter_topically_relevant_claims
+
+
+def test_anti_goodhart_statute_scoring_penalty():
+    """Statute-padded ledgers (10/13 statutes) must score lower than case-fact ledgers."""
+    statute_ledger = [
+        {
+            "claim_id": f"C{i:03d}",
+            "doc_type": "statute" if i >= 4 else "news_article",
+            "verification_status": "verified_primary" if i >= 4 else "corroborated_secondary",
+        }
+        for i in range(1, 14)
+    ]
+    balanced_ledger = [
+        {
+            "claim_id": f"C{i:03d}",
+            "doc_type": "statute" if i <= 2 else ("court_judgment" if i <= 5 else "news_article"),
+            "verification_status": "verified_primary" if i <= 5 else "corroborated_secondary",
+        }
+        for i in range(1, 14)
+    ]
+    gates = {k: True for k in StoryScriptCriticGates().model_dump()}
+    claim_audit = {
+        "coverage_ratio": 1.0,
+        "catalysts_ok": True,
+        "statement_claim_map_present": True,
+        "polarity_mismatches": [],
+        "beat1_unverified_elevation": False,
+        "unverified_attribution_gaps": [],
+    }
+
+    prov_statute = summarize_evidence_provenance(statute_ledger)
+    assert prov_statute["statute_count"] == 10
+    assert prov_statute["statute_ratio"] > 0.7
+
+    res_padded = compute_calibrated_script_score(gates, statute_ledger, claim_audit, 0)
+    res_balanced = compute_calibrated_script_score(gates, balanced_ledger, claim_audit, 0)
+    assert res_padded["breakdown"]["evidence_provenance_quality"] < res_balanced["breakdown"]["evidence_provenance_quality"]
+    assert res_padded["aggregate_score"] < res_balanced["aggregate_score"]
+
+
+def test_check_audit_speak_leakage_multilingual():
+    """Detects leaked missing-document excuses while allowing normal journalism."""
+    bad_lines_kr = [
+        {"line_id": "B4_L01", "text": "고용노동부 공식 문건은 확보되지 않았습니다."},
+        {"line_id": "B4_L02", "text": "매일경제 보도와 관련한 자료 제출 요구서나 조사 기록은 확보되지 않았습니다."},
+    ]
+    ok_kr, issues_kr = check_audit_speak_leakage(bad_lines_kr, market="KR")
+    assert not ok_kr
+    assert len(issues_kr) == 2
+
+    bad_lines_en = [
+        {"line_id": "B3_L02", "text": "Official documents were not obtained from the regulator."},
+    ]
+    ok_en, issues_en = check_audit_speak_leakage(bad_lines_en, market="EN")
+    assert not ok_en
+    assert len(issues_en) == 1
+
+    good_lines_kr = [
+        {"line_id": "B4_L01", "text": "매일경제 보도에 따르면 근로감독관은 내부 출석 기록을 검토하기 시작했습니다."},
+    ]
+    ok_good, issues_good = check_audit_speak_leakage(good_lines_kr, market="KR")
+    assert ok_good
+    assert issues_good == []
+
+
+def test_check_narrative_case_balance():
+    """Catches statute-heavy ledgers, 4+ consecutive law clauses, and statute-only timelines."""
+    ledger = [
+        {"claim_id": f"C{i:03d}", "doc_type": "statute" if i <= 8 else "news_article"}
+        for i in range(1, 11)
+    ]
+    beats = [
+        {
+            "beat_id": "B2_setup",
+            "lines": [
+                {"line_id": "B2_L01", "claim_ids": ["C001"]},
+                {"line_id": "B2_L02", "claim_ids": ["C002"]},
+                {"line_id": "B2_L03", "claim_ids": ["C003"]},
+                {"line_id": "B2_L04", "claim_ids": ["C004"]},
+                {"line_id": "B2_L05", "claim_ids": ["C005"]},
+                {"line_id": "B2_L06", "claim_ids": ["C006"]},
+                {"line_id": "B2_L07", "claim_ids": ["C009"]},
+                {"line_id": "B2_L08", "claim_ids": ["C010"]},
+            ],
+        }
+    ]
+    statute_timeline = [{"date": "2021-10-14", "event": "Statute", "claim_ids": ["C001"]}]
+    ok, issues, summary = check_narrative_case_balance(beats, ledger, timeline=statute_timeline, market="KR")
+    assert not ok
+    assert summary["statute_ratio"] == 0.8
+    assert summary["max_consecutive_statute_lines"] == 6
+    assert summary["case_timeline_events"] == 0
+    assert len(issues) == 4
+
+    # Small synthetic fixtures (< 6 claims) must remain non-blocking for backward compatibility
+    ok_small, small_issues, _ = check_narrative_case_balance(beats, ledger[:4], timeline=statute_timeline, market="EN")
+    assert ok_small
+    assert small_issues == []
+
+
+def test_filter_topically_relevant_claims_preserves_cross_script_grounding():
+    """KR topic keywords must not drop English claims from grounding_intel.json."""
+    claims = [
+        {"claim": f"Unrelated filler claim {i}"} for i in range(8)
+    ]
+    claims[0] = {"claim": "DL Corp shares dropped over 8% intraday on November 30, 2026."}
+    claims[1] = {"claim": "In March 2016, former drivers exposed abuse while on duty."}
+    kept = _filter_topically_relevant_claims(
+        claims,
+        topic="한밤의 400명 호출 의혹: 디엘의 지휘권은 어디까지인가",
+        antagonist_name="디엘그룹",
+        market="KR",
+    )
+    assert any("dropped over 8%" in c["claim"] for c in kept)
+    assert any("March 2016" in c["claim"] for c in kept)
+
+
+def test_model_gateway_stage_telemetry_tracking():
+    """Stage telemetry captures resolved model_name, token sum, and cost_usd across calls."""
+    gw = ModelGateway()
+    gw.begin_stage_telemetry()
+    with patch.object(gw.cost_tracker, "record"):
+        gw._record_call_telemetry("gpt-6.1-sol", 2500)
+        gw._record_call_telemetry("claude-sonnet-5-5", 1000)
+    meta = gw.end_stage_telemetry()
+    assert meta["model_name"] == "gpt-6.1-sol, claude-sonnet-5-5"
+    assert meta["total_tokens"] == 3500
+    assert meta["cost_usd"] > 0.0
+
+
+def test_story_script_payload_and_s09_text_fallback(tmp_path: Path):
+    """StoryScriptPayload carries title & papercut_stopmotion preset; S09 handles script_text fallback."""
+    sp = StoryScriptPayload(
+        preset="papercut_stopmotion",
+        topic="Test Topic",
+        title="Investigative Episode Title",
+        scenes=[],
+        script_text="Fallback narration line one.",
+    )
+    dumped = sp.model_dump()
+    assert dumped["title"] == "Investigative Episode Title"
+    assert dumped["preset"] == "papercut_stopmotion"

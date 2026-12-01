@@ -752,16 +752,24 @@ def summarize_evidence_provenance(claims: List[Dict[str, Any]]) -> Dict[str, Any
         "unverified_secondary": 0,
         "speculative": 0,
     }
+    statute_count = 0
     for c in claims:
         v = str(c.get("verification_status", "unverified_secondary"))
         counts[v] = counts.get(v, 0) + 1
+        if str(c.get("doc_type", "")).strip().lower() == "statute":
+            statute_count += 1
     total = max(1, len(claims))
     verified_plus_corroborated = counts["verified_primary"] + counts["corroborated_secondary"]
+    case_fact_count = max(0, len(claims) - statute_count)
     return {
         "total_claims": len(claims),
         **counts,
         "verified_or_corroborated_ratio": round(verified_plus_corroborated / total, 4),
         "primary_only_ratio": round(counts["verified_primary"] / total, 4),
+        "statute_count": statute_count,
+        "statute_ratio": round(statute_count / total, 4) if claims else 0.0,
+        "case_fact_count": case_fact_count,
+        "case_fact_ratio": round(case_fact_count / total, 4) if claims else 0.0,
         "heavy_unverified_warning": verified_plus_corroborated < max(1, math.ceil(total * 0.4)),
     }
 
@@ -2791,14 +2799,19 @@ def compute_calibrated_script_score(
     has_explainer_filler: bool = False,
 ) -> Dict[str, Any]:
     """Deterministic 0.0-10.0 rubric weighted by real evidence quality, gate results, and entailment.
-    Replaces arbitrary constant fallback scores.
+    Replaces arbitrary constant fallback scores and blocks statute-padding Goodhart gaming.
     """
     prov_summary = summarize_evidence_provenance(evidence_ledger)
     v_ratio = float(prov_summary.get("verified_or_corroborated_ratio", 0.0))
     p_ratio = float(prov_summary.get("primary_only_ratio", 0.0))
+    statute_ratio = float(prov_summary.get("statute_ratio", 0.0))
+    is_statute_padded = len(evidence_ledger) >= 6 and statute_ratio > 0.35
+    p_ratio_eff = min(p_ratio, 0.30) if is_statute_padded else p_ratio
 
     # 1. Evidence verification depth (0.0 - 2.5)
-    evidence_pts = round(min(2.5, 0.7 + 1.3 * v_ratio + 0.5 * p_ratio), 2)
+    evidence_pts = round(min(2.5, 0.7 + 1.3 * v_ratio + 0.5 * p_ratio_eff), 2)
+    if is_statute_padded:
+        evidence_pts = round(max(0.5, evidence_pts - 0.8), 2)
     if prov_summary.get("heavy_unverified_warning"):
         evidence_pts = round(min(evidence_pts, 1.3), 2)
 
@@ -2843,6 +2856,8 @@ def compute_calibrated_script_score(
     total = evidence_pts + entail_pts + legal_pts + lang_pts + struct_pts
     # Extra penalty for unverified attribution gaps or violations
     total -= min(1.5, 0.2 * len(claim_audit.get("unverified_attribution_gaps", [])))
+    if is_statute_padded:
+        total = min(total, 7.6)
     if not all(bool(v) for v in gates.values()):
         total = min(total, 7.2)
     # Programmatic fallback without live LLM audit cannot claim near-perfect >= 8.6 score
@@ -2857,9 +2872,143 @@ def compute_calibrated_script_score(
             "language_and_market_fit": lang_pts,
             "structure_pacing_and_tts": struct_pts,
             "verified_or_corroborated_ratio": v_ratio,
+            "statute_ratio": statute_ratio,
             "violations_count": violations_count,
         },
     }
+
+
+_AUDIT_SPEAK_PATTERNS: Dict[str, List[Tuple[str, str]]] = {
+    "KR": [
+        (r"공식\s*문건(?:은|이)?\s*확보되지\s*않", "Leaked internal document-absence disclaimer ('공식 문건은 확보되지 않...') into spoken narration."),
+        (r"기사\s*원문(?:과|은|이)?.*확보되지\s*않", "Leaked missing-article-text audit caveat ('기사 원문... 확보되지 않...') into spoken narration."),
+        (r"(?:자료\s*제출\s*요구서|조사\s*기록)(?:나|는|가|은|이)?.*확보되지\s*않", "Leaked missing-investigative-record audit caveat into spoken narration."),
+        (r"원문(?:을|은|이)?\s*확보하지\s*못", "Leaked missing-source-text audit caveat into spoken narration."),
+        (r"제공\s*자료에서.*제시된", "Leaked internal dossier phrasing ('제공 자료에서...') into spoken narration."),
+        (r"집계\s*피드", "Leaked internal pipeline terminology ('집계 피드') into spoken narration."),
+    ],
+    "EN": [
+        (r"official\s+documents?\s+(?:were|was|have)\s+not\s+(?:been\s+)?(?:obtained|secured|available)", "Leaked internal document-absence disclaimer into spoken narration."),
+        (r"original\s+article\s+text\s+(?:was|is)\s+not\s+(?:obtained|secured)", "Leaked missing-article-text audit caveat into spoken narration."),
+        (r"provided\s+(?:dossier|document|material)\s+(?:claims|states)\s+that", "Leaked internal dossier phrasing into spoken narration."),
+        (r"aggregator\s+feed", "Leaked internal pipeline terminology ('aggregator feed') into spoken narration."),
+    ],
+    "JA": [
+        (r"公式文書(?:は|が)確保されていま", "Leaked internal document-absence disclaimer into spoken narration."),
+        (r"記事原文(?:は|が)確保されていま", "Leaked missing-article-text audit caveat into spoken narration."),
+        (r"提供資料では", "Leaked internal dossier phrasing into spoken narration."),
+    ],
+    "VN": [
+        (r"văn\s+bản\s+chính\s+thức\s+chưa\s+được\s+thu\s+thập", "Leaked internal document-absence disclaimer into spoken narration."),
+        (r"bài\s+báo\s+gốc\s+chưa\s+được\s+thu\s+thập", "Leaked missing-article-text audit caveat into spoken narration."),
+        (r"tài\s+liệu\s+được\s+cung\s+cấp\s+cho\s+biết", "Leaked internal dossier phrasing into spoken narration."),
+    ],
+}
+
+
+def check_audit_speak_leakage(
+    lines: List[Dict[str, Any]],
+    market: str = "EN",
+) -> Tuple[bool, List[str]]:
+    """Detect internal forensic audit caveats or dossier disclaimers leaked into viewer narration."""
+    m = normalize_market_code(market)
+    patterns = _AUDIT_SPEAK_PATTERNS.get(m, []) + (_AUDIT_SPEAK_PATTERNS["EN"] if m != "EN" else [])
+    issues: List[str] = []
+    for ln in lines:
+        if not isinstance(ln, dict):
+            continue
+        lid = str(ln.get("line_id") or "")
+        txt = str(ln.get("text") or "").strip()
+        if not txt:
+            continue
+        for pat, desc in patterns:
+            if re.search(pat, txt, re.IGNORECASE):
+                issues.append(f"{lid}: {desc}" if lid else desc)
+                break
+    return (len(issues) == 0, issues)
+
+
+def check_narrative_case_balance(
+    beats: List[Dict[str, Any]],
+    evidence_ledger: List[Dict[str, Any]],
+    timeline: Optional[List[Dict[str, Any]]] = None,
+    market: str = "EN",
+) -> Tuple[bool, List[str], Dict[str, Any]]:
+    """Verify ledger and script stay focused on real case events rather than statute-textbook padding."""
+    _ = market
+    total_claims = len(evidence_ledger)
+    statute_cids: set[str] = {
+        str(c.get("claim_id"))
+        for c in evidence_ledger
+        if isinstance(c, dict) and str(c.get("doc_type", "")).strip().lower() == "statute" and c.get("claim_id")
+    }
+    statute_ratio = round(len(statute_cids) / max(1, total_claims), 4) if total_claims else 0.0
+
+    factual_lines = 0
+    statute_only_lines = 0
+    consec_statute = 0
+    max_consec_statute = 0
+    for b in beats:
+        if not isinstance(b, dict):
+            continue
+        for ln in b.get("lines", []):
+            if not isinstance(ln, dict):
+                continue
+            cids = [str(cid) for cid in (ln.get("claim_ids") or []) if cid]
+            if not cids:
+                continue
+            factual_lines += 1
+            if all(cid in statute_cids for cid in cids):
+                statute_only_lines += 1
+                consec_statute += 1
+                max_consec_statute = max(max_consec_statute, consec_statute)
+            else:
+                consec_statute = 0
+
+    statute_only_line_ratio = round(statute_only_lines / max(1, factual_lines), 4) if factual_lines else 0.0
+
+    case_timeline_events: Optional[int] = None
+    if timeline is not None:
+        non_statute_ev = 0
+        for te in timeline:
+            if not isinstance(te, dict):
+                continue
+            t_cids = [str(cid) for cid in (te.get("claim_ids") or []) if cid]
+            if t_cids and any(cid not in statute_cids for cid in t_cids):
+                non_statute_ev += 1
+            elif not t_cids and str(te.get("event") or "").strip():
+                non_statute_ev += 1
+        case_timeline_events = non_statute_ev
+
+    issues: List[str] = []
+    if total_claims >= 6:
+        if statute_ratio > 0.35:
+            issues.append(
+                f"Evidence ledger over-indexed on statutes ({len(statute_cids)}/{total_claims} = {statute_ratio:.0%} > 35% cap); "
+                "must prioritize concrete case events, market reactions, and institutional history."
+            )
+        if factual_lines >= 8 and statute_only_line_ratio > 0.35:
+            issues.append(
+                f"Script recites abstract statute clauses in {statute_only_lines}/{factual_lines} factual lines "
+                f"({statute_only_line_ratio:.0%} > 35% cap) instead of telling the real case story."
+            )
+        if max_consec_statute >= 4:
+            issues.append(
+                f"Found {max_consec_statute} consecutive statute-only lines (>= 4); "
+                "breaks documentary narrative momentum and papercut visualizability."
+            )
+        if case_timeline_events is not None and case_timeline_events < 2:
+            issues.append(
+                f"Research timeline has only {case_timeline_events} non-statute case event(s) (minimum 2 required for chronological arc)."
+            )
+
+    summary = {
+        "statute_ratio": statute_ratio,
+        "statute_only_line_ratio": statute_only_line_ratio,
+        "max_consecutive_statute_lines": max_consec_statute,
+        "case_timeline_events": case_timeline_events,
+    }
+    return (len(issues) == 0, issues, summary)
 
 
 def load_matching_grounding_intel(

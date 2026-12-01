@@ -190,7 +190,46 @@ class ModelGateway:
             cost_tracker: Optional CostTracker instance (uses global if None)
         """
         self.cost_tracker = cost_tracker or get_global_tracker()
+        self.last_call_meta: Dict[str, Any] = {}
+        self._stage_telemetry: Optional[List[Dict[str, Any]]] = None
         self._load_config()
+
+    def begin_stage_telemetry(self) -> None:
+        """Starts accumulating per-stage model/token/cost telemetry."""
+        self._stage_telemetry = []
+
+    def end_stage_telemetry(self) -> Dict[str, Any]:
+        """Stops accumulation and returns aggregated model_name, total_tokens, and cost_usd."""
+        items = list(self._stage_telemetry or [])
+        self._stage_telemetry = None
+        if not items:
+            return {"model_name": None, "total_tokens": 0, "cost_usd": 0.0}
+        unique_models: List[str] = []
+        for it in items:
+            m = str(it.get("model_name") or "").strip()
+            if m and m not in unique_models:
+                unique_models.append(m)
+        return {
+            "model_name": ", ".join(unique_models) if unique_models else None,
+            "total_tokens": sum(int(it.get("total_tokens", 0) or 0) for it in items),
+            "cost_usd": round(sum(float(it.get("cost_usd", 0.0) or 0.0) for it in items), 6),
+        }
+
+    def _record_call_telemetry(self, model: str, total_tokens: int) -> None:
+        """Records call metadata in both last_call_meta and active stage accumulator."""
+        resolved = self.resolve_model_name(model)
+        rates = getattr(self.cost_tracker, "RATES", {})
+        rate = float(rates.get(resolved, rates.get("default", 1.6)))
+        cost_vnd = (max(0, int(total_tokens)) / 1000.0) * rate
+        cost_usd = round(cost_vnd / 25000.0, 6)
+        meta = {
+            "model_name": resolved,
+            "total_tokens": max(0, int(total_tokens)),
+            "cost_usd": cost_usd,
+        }
+        self.last_call_meta = meta
+        if self._stage_telemetry is not None:
+            self._stage_telemetry.append(meta)
 
     def _load_config(self):
         """Load API keys and configuration from environment."""
@@ -506,6 +545,7 @@ class ModelGateway:
         # Record cost AFTER successful call (passive telemetry)
         try:
             self.cost_tracker.record(model, total_tokens, is_image=False)
+            self._record_call_telemetry(model, total_tokens)
         except Exception as e:
             logger.debug(f"[GATEWAY] Cost tracking record info: {e}")
 
@@ -615,6 +655,7 @@ class ModelGateway:
 
             # Record cost
             self.cost_tracker.record(model, total_tokens, is_image=False)
+            self._record_call_telemetry(model, total_tokens)
 
             return content
 
