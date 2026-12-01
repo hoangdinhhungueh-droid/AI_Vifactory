@@ -363,7 +363,7 @@ def classify_claim_provenance(
     ))
     has_investigative_review = any(k in combined_low for k in (
         "근로감독", "조사 착수", "조사 중", "경위 파악", "수사", "내사", "검찰", "경찰",
-        "출석기록을 검토", "소통자료", "investigation", "probe", "inquiry", "inspection",
+        "출석기록을 검토", "소통자료", "해당하는지 검토", "위반 여부", "괴롭힘", "investigation", "probe", "inquiry", "inspection",
     ))
     has_proposed_bill = (
         not has_investigative_review

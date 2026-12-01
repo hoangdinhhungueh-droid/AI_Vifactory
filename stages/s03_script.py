@@ -3087,7 +3087,8 @@ def run(ctx: RunContext) -> StageArtifact:
                 if market == "KR":
                     user_prompt += (
                         "CRITICAL LANGUAGE & PROVENANCE MANDATE FOR KOREAN (KR) MARKET:\n"
-                        "1. Write 100% natural, authoritative investigative Korean narration (Hangul). English/foreign prose is STRICTLY FORBIDDEN.\n"
+                        "1. Write 100% natural, authoritative investigative Korean narration (Hangul) in polite '-습니다/-입니다' honorifics (NEVER plain '-한다'). Spell out foreign acronyms phonetically in Hangul (e.g. '와이티엔', '티브이', '디엘', NEVER Latin 'TV', 'YTN', 'DL').\n"
+                        "   Include a grounded date anchor (e.g. '2026년 11월 30일 보도 피드에 따르면') in B1 or B4 clearly identified as the report/feed date.\n"
                         f"2. STRICT LENGTH & PACING: Total 180-300s ({prompt_u_min}-{u_max} spoken Hangul+numeral syllables across 19-24 lines; target >= {prompt_u_min} syllables so duration exceeds 185s). Beat 1 (B1_hook) MUST have ONLY 3 concise lines totaling <= 95 syllables (~15-20s) and cite ONLY verified_primary, official_regulation, or corroborated_secondary claim_ids (NEVER put unverified_secondary / unconfirmed_claim inside B1_hook!).\n"
                         "3. STRICT ATTRIBUTION SPECIFICITY (Gate 3):\n"
                         "   - For claims with credibility_tier='unconfirmed_claim' (RSS snippets/unverified reports): Attribute ONLY as preliminary/unconfirmed reporting ('초기 보도에 따르면', '확인되지 않은 보도에 따르면', '일부 보도에 따르면', '전해진 바에 따르면'). NEVER claim them as '언론사 취재 결과', '취재 결과', or '감독 당국의 조사'!\n"
