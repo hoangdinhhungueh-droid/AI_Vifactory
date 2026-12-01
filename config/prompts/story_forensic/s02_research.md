@@ -12,8 +12,9 @@ Given the approved ideation topic, compile an exhaustive, timestamped `evidence_
    - `settled`: Financial settlement / consent decree without admission of guilt.
    - `fact`: Undisputed enacted statute, bankruptcy filing, or official numeric tally (`doc_type: "statute"` / `"gov_report"` / `"audit_report"`).
 3. `verification_status` & `evidence_tier`:
-   - `verified_primary` (`primary`): Directly corroborated in official `.gov`/court/regulatory primary documents. **RSS/aggregator URLs (`news.google.com/rss`, etc.) MUST NEVER be tagged `verified_primary`, `primary`, or `confidence: high`.**
-   - `corroborated_secondary` (`secondary`): Credible direct institutional press or multi-source confirmation.
+   - `verified_primary` (`primary`): Directly corroborated in official `.gov`/court/regulatory primary documents with a real document/article path (depth >= 1). **Bare portal homepages (`https://www.scourt.go.kr`, `https://dart.fss.or.kr`, etc. with no document path) and RSS/aggregator URLs (`news.google.com/rss`, etc.) MUST NEVER be tagged `verified_primary` or `primary`, and RSS links MUST NEVER have `confidence: high`.**
+   - `doc_type: "statute"` MUST use the statute's real enactment/effective date (`date: YYYY-MM-DD`, never today's news date) and `procedural_status: "legislative_enacted"`.
+   - `corroborated_secondary` (`secondary`): Credible direct institutional press or multi-source confirmation from independent URLs/outlets. Never tag two claims sharing the exact same `source_url` as separate `primary_catalyst` records.
    - `unverified_secondary` (`secondary`/`tertiary`): Single press snippet or aggregator feed not yet corroborated by primary records.
 4. `causal_role` (Rule 130): Explicitly tag `primary_catalyst` (Level 1 objective trigger event) vs `transmission_mechanism` (Level 2 systemic feedback/policy loophole) vs `background_context`, plus `scope` (geographic/institutional scope of the claim).
 5. **Topical Relevance & Case-First Evidence Mandate**:

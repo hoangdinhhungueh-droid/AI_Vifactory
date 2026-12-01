@@ -120,6 +120,9 @@ class Scene(BaseModel):
     sequence_block: str = Field(default="BLOCK_DEFAULT", description="e.g. block_1_act_i")
     beat_role: Literal["hook", "context", "tension", "reveal", "payoff", "outro"] = "context"
     narration: str = Field(description="Final voiceover narration text")
+    line_id: Optional[str] = Field(default=None, description="Source StorySceneLine.line_id join key")
+    claim_ids: Optional[List[str]] = Field(default=None, description="Inherited S03 claim_ids for render-level provenance")
+    stage_direction: Optional[str] = Field(default=None, description="Non-spoken physical papercut action cue for S05 Director")
     market: Optional[str] = Field(default=None, description="Canonical market code: EN, JA, KR, VN (Rule 128, 134)")
     core_idea: Optional[str] = None
     headline: Optional[str] = Field(default=None, description="1-4 word editorial headline")

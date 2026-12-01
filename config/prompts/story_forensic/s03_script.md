@@ -47,7 +47,10 @@ Every Beat MUST be decomposed into crisp, TTS-calibrated 3-to-5 second lines (ta
    - NEVER assert macro causal leaps (e.g. `the public bore the cost`, `손실은 공공으로 이전됐다`, `청구서는 국가로 향했다`) unless a cited claim explicitly proves that causal consequence.
    - For analytical findings or allegations, use softened reported verbs (`~라는 분석입니다`, `~로 전해졌습니다`, `~것으로 알려졌습니다`), NEVER definitive past tense (`~넘겼습니다`, `~했습니다`).
 5. Use standard Arabic numerals (`2025`, `11`, `30%`, `9,317`) and target-language entities appropriate to the assigned `Target Market`. Avoid foreign/mixed prose leaks or out-of-market institutional names not in the ledger.
-6. Visual hooks: Every line must specify `stat_hero`, `stamp`, `ruler_measure`, `compass_arc`, `cutout`, `red_thread`, `magnifier`, `scissors_cut`, or `grease_pencil`.
+6. **Voiceover vs. Stage-Direction Separation (STRICT TTS HYGIENE)** & Anti-Repetition:
+   - `"text"` is 100% pure broadcast voiceover read aloud by TTS. **NEVER put physical prop/desk stage directions inside `"text"`** (no `"종이 명패를 뒤집습니다."`, `"On the desk, flip the nameplate."`, `"Đặt thẻ giấy lên bàn."`). Put physical papercut desk actions in `"stage_direction"` alongside `"visual_hook"`.
+   - NEVER cite the same `claim_id` more than 2 times across the entire script; cover distinct ledger claims cleanly without repeating statutory or review points across consecutive beats.
+   - Every line must specify `visual_hook`: `stat_hero`, `stamp`, `ruler_measure`, `compass_arc`, `cutout`, `red_thread`, `magnifier`, `scissors_cut`, or `grease_pencil`.
 
 ## Output Schema Requirements
 Produce pure valid JSON matching the following contract:
@@ -66,7 +69,8 @@ Produce pure valid JSON matching the following contract:
           "line_id": "B1_L01",
           "text": "<Shock quantitative catalyst sentence introducing decisive metric or financial figure, 8 to 15 words>",
           "claim_ids": ["C001"],
-          "visual_hook": "stat_hero"
+          "visual_hook": "stat_hero",
+          "stage_direction": "<Concise physical papercut desk action cue for S05, never spoken aloud>"
         },
         {
           "line_id": "B1_L02",

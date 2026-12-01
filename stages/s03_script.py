@@ -2435,7 +2435,9 @@ def run(ctx: RunContext) -> StageArtifact:
             check_audit_speak_leakage,
             check_market_entity_appropriateness,
             check_narrative_case_balance,
+            check_stage_direction_leakage,
             check_target_market_language_purity,
+            check_within_script_redundancy,
         )
         from core.llm_json import parse_llm_json
         from core.pacing_budgeter import (
@@ -3187,13 +3189,13 @@ def run(ctx: RunContext) -> StageArtifact:
                         "   - When citing analytical findings or allegations, use softened reported verbs ('넘겼다는 분석입니다', '넘긴 것으로 전해졌습니다'), NEVER definitive past tense ('넘겼습니다').\n"
                         "   - NEVER double a reporting lead with an active reporting verb in the same sentence (use EITHER '[매체명]은 ... 보도했습니다' OR '보도에 따르면 ...', NEVER '취재 보도에 의하면 [매체명]은 ... 보도했습니다').\n"
                         "   - STRICT FACT-VS-COMMENTARY BOUNDARY: Report ONLY facts the outlet actually stated inside factual lines with claim_ids; NEVER attach press claim_ids to narrator-invented analytical sub-questions that go beyond what the cited outlet reported (keep analytical framing clearly separated from '언론 취재 결과').\n"
-                        "6. SOURCE SPECIFICITY & CLAIM INTEGRITY (S04 Audit Strict Gate):\n"
-                        "   - LEDGER UTILIZATION: Prioritize all specific, dated press/case claims in the Evidence Ledger across B1-B5 (target >= 75% coverage) instead of padding beats with speculative follow-up questions; avoid citing generic portal homepage links as if they were specific court judgments or filings.\n"
+                        "6. SOURCE SPECIFICITY, VOICEOVER PURITY & CLAIM INTEGRITY (S04 Audit Strict Gate):\n"
+                        "   - LEDGER UTILIZATION & ANTI-REPETITION CAP: Prioritize all specific, dated press/case claims in the Evidence Ledger across B1-B5 (target >= 75% coverage). NEVER cite the same claim_id more than 2 times across the entire script and NEVER repeat the same investigation-review or statutory clause across consecutive beats B3 and B4.\n"
                         "   - Name the exact media outlet (source_name) in EVERY press/secondary sentence; NEVER attribute unverified, RSS, or foreign press claims directly to government ministries, regulators, or financial institutions without naming the outlet and marking unverified status ('<매체명>의 확인되지 않은 초기 보도에 따르면' / '미확인 보도인 <매체명>에 따르면').\n"
                         "   - For unverified_secondary claims whose dossier mentions a regulator or public registry, NEVER name that regulator/agency in the spoken sentence and NEVER narrate source-verification scaffolding; use ONE concise unverified reporting phrase only.\n"
                         "   - Preserve each single claim's exact causal polarity, participants, scope, and Arabic numeric figures verbatim (e.g. '400명', '8%', '제76조의2', '1,000만 원'); keep full agency titles (e.g. '고용노동부') alongside statutory nouns; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위').\n"
                         "   - NEVER read internal audit caveats or missing-document excuses aloud (STRICTLY FORBIDDEN: '공식 문건은 확보되지 않았습니다', '기사 원문은 확보되지 않았습니다', '자료 제출 요구서나 조사 기록은 확보되지 않았습니다', '집계 피드'). Report allegations cleanly in journalistic register without meta-apologies.\n"
-                        "   - Close Beat 5 (B5_aftermath) with ONE explicit, concise spoken papercut desk visual cue directly inside the narration (e.g. sorting physical record cards into two columns, or placing an unstamped folder beside a paper clock) paired with grounded unresolved tension — not only in the visual_hook tag.\n"
+                        "   - VOICEOVER VS. STAGE-DIRECTION SEPARATION (CRITICAL TTS HYGIENE): 'text' is 100% pure spoken broadcast narration for TTS. STRICTLY FORBID speaking prop/desk stage directions aloud (NEVER write '종이 명패를 뒤집습니다', '종이 시계에 자정을 표시합니다', '판정 칸은 비워 둡니다', or '근태 카드를 놓습니다' inside 'text'). Put physical papercut desk actions ONLY in each line's optional 'stage_direction' field.\n"
                         "   - Every factual line across ALL 5 beats (including B5_aftermath) MUST carry matching claim_ids; ONLY 2-6 word pattern interrupts or one short closing question may omit claim_ids.\n\n"
                     )
                 elif market == "JA":
@@ -3294,6 +3296,8 @@ def run(ctx: RunContext) -> StageArtifact:
                                 continue
 
                             v_hook = ln.get("visual_hook") or "stamp"
+                            s_dir = str(ln.get("stage_direction") or "").strip() or None
+                            tts_ok = bool(ln.get("tts_eligible", True))
                             text = ln.get("text", "")
                             if (market or "EN").upper() in ("KR", "KO"):
                                 text = _normalize_spoken_korean_numbers(text)
@@ -3325,6 +3329,8 @@ def run(ctx: RunContext) -> StageArtifact:
                                     text=text_clean,
                                     claim_ids=[],
                                     visual_hook="grease_pencil" if v_hook == "stamp" else v_hook,
+                                    stage_direction=s_dir,
+                                    tts_eligible=tts_ok,
                                 ))
                                 continue
 
@@ -3506,6 +3512,8 @@ def run(ctx: RunContext) -> StageArtifact:
                                 text=text,
                                 claim_ids=c_ids,
                                 visual_hook=v_hook,
+                                stage_direction=s_dir,
+                                tts_eligible=tts_ok,
                             ))
                         built_beats.append((b_id, target_dur, lines_data))
                     return built_beats
@@ -3571,6 +3579,8 @@ def run(ctx: RunContext) -> StageArtifact:
                         topic=topic,
                     )
                     audit_speak_ok, audit_speak_issues = check_audit_speak_leakage(flat_line_dicts, market=market)
+                    stage_dir_ok, stage_dir_issues = check_stage_direction_leakage(flat_line_dicts, market=market)
+                    within_red_ok, within_red_issues = check_within_script_redundancy(beats_dicts, evidence_raw, market=market)
                     narrative_balance_ok, narrative_balance_issues, _ = check_narrative_case_balance(
                         beats_dicts, evidence_raw, timeline=s02_timeline, market=market
                     )
@@ -3603,6 +3613,8 @@ def run(ctx: RunContext) -> StageArtifact:
                         and not missing_claim_lines
                         and double_hedging_ok
                         and audit_speak_ok
+                        and stage_dir_ok
+                        and within_red_ok
                         and narrative_balance_ok
                         and align_res.get("passed", False)
                     )
@@ -3628,6 +3640,10 @@ def run(ctx: RunContext) -> StageArtifact:
                         "double_hedging_issues": double_hedging_issues,
                         "audit_speak_ok": audit_speak_ok,
                         "audit_speak_issues": audit_speak_issues,
+                        "stage_dir_ok": stage_dir_ok,
+                        "stage_dir_issues": stage_dir_issues,
+                        "within_red_ok": within_red_ok,
+                        "within_red_issues": within_red_issues,
                         "narrative_balance_ok": narrative_balance_ok,
                         "narrative_balance_issues": narrative_balance_issues,
                     }
@@ -3673,6 +3689,8 @@ def run(ctx: RunContext) -> StageArtifact:
                     and not eval_res["missing_claim_lines"]
                     and eval_res["double_hedging_ok"]
                     and eval_res["audit_speak_ok"]
+                    and eval_res["stage_dir_ok"]
+                    and eval_res["within_red_ok"]
                     and eval_res["narrative_balance_ok"]
                     and len(qual_issues) <= 2
                     and align_res.get("coverage_ok")
@@ -3691,6 +3709,10 @@ def run(ctx: RunContext) -> StageArtifact:
                         repair_notes.append("Do NOT repeat Beat 1 claims in Beat 5. Beat 5 must focus on ongoing reform, systemic consequences, and living warning.")
                     if not eval_res["audit_speak_ok"]:
                         repair_notes.append(f"Remove internal audit/missing-document disclaimers from spoken lines: {eval_res['audit_speak_issues'][:3]}")
+                    if not eval_res["stage_dir_ok"]:
+                        repair_notes.append(f"Remove non-spoken physical prop/desk stage directions from 'text' and place them into 'stage_direction' instead: {eval_res['stage_dir_issues'][:3]}")
+                    if not eval_res["within_red_ok"]:
+                        repair_notes.append(f"Eliminate over-recycled claims (>= 3 lines per claim) and redundant B3/B4 paraphrases: {eval_res['within_red_issues'][:3]}")
                     if not eval_res["narrative_balance_ok"]:
                         repair_notes.append(f"Too statute-heavy / non-narrative: {eval_res['narrative_balance_issues'][:3]}. Keep statute lines <= 30% and focus on case events & concrete visualizable facts.")
                     if not dur_ok or not units_ok:
@@ -3769,6 +3791,8 @@ def run(ctx: RunContext) -> StageArtifact:
                         and not eval_r["missing_claim_lines"]
                         and eval_r["double_hedging_ok"]
                         and eval_r["audit_speak_ok"]
+                        and eval_r["stage_dir_ok"]
+                        and eval_r["within_red_ok"]
                         and eval_r["narrative_balance_ok"]
                         and len(eval_r["qual_issues"]) <= 2
                         and eval_r["align_res"].get("coverage_ok")
@@ -3966,17 +3990,25 @@ def run(ctx: RunContext) -> StageArtifact:
         scene_idx = 1
 
         for beat_id, dur, lines in raw_beats:
-            beat_units = sum(count_speech_units(ln.text, market, expand_numbers=True) for ln in lines)
-            beat_words = sum(len(ln.text.split()) for ln in lines)
+            spoken_beat_lines = [
+                ln for ln in lines
+                if getattr(ln, "tts_eligible", True) and str(getattr(ln, "text", "") or "").strip()
+            ]
+            beat_units = sum(count_speech_units(ln.text, market, expand_numbers=True) for ln in spoken_beat_lines)
+            beat_words = sum(len(ln.text.split()) for ln in spoken_beat_lines)
             total_words += beat_words
-            beat_timing = estimate_script_speech_duration([ln.text for ln in lines], market=market, docudrama_tempo=True)
+            beat_timing = estimate_script_speech_duration([ln.text for ln in spoken_beat_lines], market=market, docudrama_tempo=True)
+            beat_m = re.search(r"B(\d)", beat_id)
+            clean_beat_headline = f"BEAT {beat_m.group(1)}" if beat_m else "BEAT 1"
             story_beats.append(StoryScriptBeat(
                 beat_id=beat_id,
                 target_duration_s=round(beat_timing["estimated_duration_sec"] or dur, 2),
                 lines=lines,
                 word_count=beat_words if market in ("EN", "VN") else beat_units,
+                spoken_unit_count=int(beat_timing["spoken_units"]),
+                spoken_unit_type=str(beat_timing["unit_type"]),
             ))
-            for ln in lines:
+            for ln in spoken_beat_lines:
                 role = (
                     "hook" if "B1" in beat_id
                     else ("context" if "B2" in beat_id
@@ -4005,6 +4037,7 @@ def run(ctx: RunContext) -> StageArtifact:
                 else:
                     v_meta = "tactile investigative document clipping on aged archival parchment"
 
+                ln_stage_dir = str(getattr(ln, "stage_direction", "") or "").strip() or None
                 line_timing = estimate_script_speech_duration([ln.text], market=market, docudrama_tempo=True)
                 sc_dur = max(1.5, float(line_timing["estimated_duration_sec"]))
                 all_scenes.append(Scene(
@@ -4012,8 +4045,12 @@ def run(ctx: RunContext) -> StageArtifact:
                     sequence_block=f"block_{scene_idx}_{beat_id}",
                     beat_role=role,
                     narration=ln.text,
-                    headline=f"{beat_id.upper()} // {ln.line_id}",
-                    visual_metaphor=v_meta,
+                    line_id=ln.line_id,
+                    claim_ids=list(ln.claim_ids or []),
+                    stage_direction=ln_stage_dir,
+                    market=market,
+                    headline=clean_beat_headline,
+                    visual_metaphor=ln_stage_dir or v_meta,
                     color_accent="Vox Yellow #F2C230 & Navy #1B2B4A",
                     duration_est_sec=round(sc_dur, 2),
                 ))
@@ -4043,6 +4080,25 @@ def run(ctx: RunContext) -> StageArtifact:
         spoken_script_file.write_text(full_script_text, encoding="utf-8")
         script_sha = hashlib.sha256(full_script_text.encode("utf-8")).hexdigest()
 
+        _empty_stub_fields = (
+            "shots",
+            "interacting_objects",
+            "objects",
+            "actions",
+            "second_by_second_action_breakdown",
+            "objects_roster",
+            "audio_foley_cues",
+        )
+        serialized_scenes: List[Dict[str, Any]] = []
+        for s_obj in scenes:
+            sc_dict = s_obj.model_dump(exclude_none=True)
+            for _stub_k in _empty_stub_fields:
+                if sc_dict.get(_stub_k) == []:
+                    sc_dict.pop(_stub_k, None)
+            serialized_scenes.append(sc_dict)
+        if len(serialized_scenes) != len(scenes):
+            raise RuntimeError(f"Scene serialization invariant violated: {len(serialized_scenes)} != {len(scenes)}")
+
         story_payload = StoryScriptPayload(
             preset=preset_raw if preset_raw in ("story_forensic", "vox_narrative", "papercut_stopmotion") else "story_forensic",
             topic=topic,
@@ -4050,8 +4106,8 @@ def run(ctx: RunContext) -> StageArtifact:
             total_words=total_words,
             est_duration_s=est_duration,
             beats=story_beats,
-            scenes=[s.model_dump(exclude_none=True) for s in scenes],
-            total_scenes=len(scenes),
+            scenes=serialized_scenes,
+            total_scenes=len(serialized_scenes),
             script_text=full_script_text,
             evidence_ledger=evidence_ledger,
         )

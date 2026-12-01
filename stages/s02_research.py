@@ -1178,6 +1178,7 @@ def run(ctx: RunContext) -> StageArtifact:
                 ledger[idx_c].evidence_tier = c_dict.get("evidence_tier", ledger[idx_c].evidence_tier)
                 ledger[idx_c].confidence = c_dict.get("confidence", ledger[idx_c].confidence)
                 ledger[idx_c].source_type = c_dict.get("source_type", ledger[idx_c].source_type)
+                ledger[idx_c].causal_role = c_dict.get("causal_role", ledger[idx_c].causal_role)
                 if c_dict.get("doc_type") and c_dict.get("doc_type") != "unknown":
                     ledger[idx_c].doc_type = c_dict.get("doc_type")
 
@@ -1215,18 +1216,30 @@ def run(ctx: RunContext) -> StageArtifact:
             summarize_evidence_provenance,
         )
 
+        _generic_entity_stop = {
+            "지시", "부당지원", "조사", "의혹", "보도", "사건", "논란", "발표",
+            "검토", "제시", "기준", "기록", "집계", "체택", "증인", "채택",
+            "order", "report", "investigation", "allegation", "review", "claim",
+        }
         extracted_entities = [antagonist_name] if antagonist_name else []
         for c in ledger:
             if getattr(c, "doc_type", "") == "statute":
                 continue
             for ent in _extract_s02_elems(str(getattr(c, "claim", ""))).get("entities", []):
-                if ent and not _is_press_outlet("", str(ent)) and ent not in extracted_entities and len(extracted_entities) < 4:
-                    extracted_entities.append(ent)
+                ent_clean = str(ent).strip()
+                if (
+                    ent_clean
+                    and ent_clean.lower() not in _generic_entity_stop
+                    and not _is_press_outlet("", ent_clean)
+                    and ent_clean not in extracted_entities
+                    and len(extracted_entities) < 4
+                ):
+                    extracted_entities.append(ent_clean)
         if len(extracted_entities) < 4:
             for c in ledger:
                 if getattr(c, "source_type", "press") != "press" and getattr(c, "source_name", None):
                     s_name = str(c.source_name).strip()
-                    if s_name and not _is_press_outlet("", s_name) and s_name not in extracted_entities and len(extracted_entities) < 4:
+                    if s_name and s_name.lower() not in _generic_entity_stop and not _is_press_outlet("", s_name) and s_name not in extracted_entities and len(extracted_entities) < 4:
                         extracted_entities.append(s_name)
         if len(extracted_entities) < 3:
             if market == "KR":

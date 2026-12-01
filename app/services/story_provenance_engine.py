@@ -152,6 +152,17 @@ def is_primary_official_domain(url: str) -> bool:
     return False
 
 
+def is_homepage_only_url(url: str) -> bool:
+    """True when an HTTP(S) URL points only to a root domain/homepage without any document path or query."""
+    u = (url or "").strip()
+    if not u:
+        return False
+    parsed = urlparse(u)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    return parsed.path.strip("/") == "" and not parsed.query and not parsed.fragment
+
+
 def is_reputable_press_domain(url: str, source_name: str = "") -> bool:
     """True when URL host or outlet name identifies a recognized wire/journalism domain (non-RSS)."""
     if not is_rss_or_aggregator_url(url):
@@ -561,9 +572,28 @@ def classify_claim_provenance(
     else:
         legal_status = "alleged"
 
-    # 5. Calibrated confidence (no unconditional "high" when undated)
+    # 5. Calibrated confidence & homepage/RSS deterministic caps
+    if doc_type == "statute" and procedural_status in ("unknown", "reported_event"):
+        procedural_status = "legislative_enacted"
+    if source_type == "court" and speaker in ("journalist", "reporter") and doc_type == "regulatory_notice":
+        doc_type = "news_article"
+
+    if is_homepage_only_url(source_url) and is_primary_official_domain(source_url):
+        if doc_type == "statute":
+            if verification_status == "verified_primary":
+                verification_status = "corroborated_secondary"
+            evidence_tier = "secondary"
+        else:
+            verification_status = "unverified_secondary"
+            evidence_tier = "secondary"
+            legal_status = "alleged" if legal_status == "fact" else legal_status
+
     norm_date = extract_normalized_date(raw_claim.get("date"), claim_text)
-    if verification_status == "verified_primary" and norm_date:
+    if is_homepage_only_url(source_url) and is_primary_official_domain(source_url):
+        confidence = "medium" if doc_type == "statute" else "low"
+    elif is_rss and not is_official_portal:
+        confidence = "low" if verification_status in ("unverified_secondary", "speculative") else "medium"
+    elif verification_status == "verified_primary" and norm_date:
         confidence = "high"
     elif verification_status == "verified_primary":
         confidence = "medium"
@@ -808,22 +838,33 @@ def corroborate_evidence_ledger(
         return claims
 
     enriched: List[Dict[str, Any]] = [dict(c) for c in claims]
-    signals: List[Tuple[str, bool, set[str], set[str]]] = []
+    signals: List[Tuple[str, str, bool, set[str], set[str]]] = []
+    seen_catalyst_urls: set[str] = set()
     for c in enriched:
         src = str(c.get("source_name") or c.get("source") or "").strip().lower()
         url = str(c.get("source_url") or "")
+        url_key = url.strip().lower().rstrip("/")
+        if is_rss_or_aggregator_url(url) and not is_official_portal_name(src) and str(c.get("confidence", "")).lower() == "high":
+            c["confidence"] = "medium"
+        if url_key and str(c.get("causal_role", "")).lower() == "primary_catalyst":
+            if url_key in seen_catalyst_urls:
+                c["causal_role"] = "transmission_mechanism"
+            else:
+                seen_catalyst_urls.add(url_key)
         reputable = is_reputable_press_domain(url, src) or is_official_portal_name(src) or (
             str(c.get("verification_status", "")).lower() in ("verified_primary", "corroborated_secondary")
         )
         strong, toks = _extract_corroboration_signals(c)
-        signals.append((src, reputable, strong, toks))
+        signals.append((src, url_key, reputable, strong, toks))
 
     for i, c_i in enumerate(enriched):
         vs_i = str(c_i.get("verification_status", "unverified_secondary")).lower()
         if vs_i != "unverified_secondary":
             continue
-        src_i, rep_i, strong_i, toks_i = signals[i]
+        src_i, url_i, rep_i, strong_i, toks_i = signals[i]
         if not rep_i or not src_i:
+            continue
+        if is_homepage_only_url(url_i) and is_primary_official_domain(url_i) and str(c_i.get("doc_type", "")).lower() != "statute":
             continue
 
         corroborating_sources: set[str] = set()
@@ -833,8 +874,10 @@ def corroborate_evidence_ledger(
             vs_j = str(c_j.get("verification_status", "unverified_secondary")).lower()
             if vs_j == "speculative":
                 continue
-            src_j, rep_j, strong_j, toks_j = signals[j]
+            src_j, url_j, rep_j, strong_j, toks_j = signals[j]
             if not rep_j or not src_j or src_j == src_i:
+                continue
+            if url_i and url_j and url_i == url_j:
                 continue
             shared_strong = strong_i & strong_j
             shared_toks = toks_i & toks_j
@@ -845,6 +888,8 @@ def corroborate_evidence_ledger(
             c_i["verification_status"] = "corroborated_secondary"
             c_i["evidence_tier"] = "secondary"
             if str(c_i.get("confidence", "low")).lower() == "low":
+                c_i["confidence"] = "medium"
+            if is_rss_or_aggregator_url(url_i) and not is_official_portal_name(src_i):
                 c_i["confidence"] = "medium"
             if is_official_portal_name(src_i) and str(c_i.get("source_type", "press")).lower() == "press":
                 c_i["source_type"] = "gov"
@@ -2875,11 +2920,13 @@ def compute_calibrated_script_score(
         total = min(total, 7.6)
     if not all(bool(v) for v in gates.values()):
         total = min(total, 7.2)
+    raw_rubric_sum = round(max(0.0, min(10.0, total)), 2)
     # Programmatic fallback without live LLM audit cannot claim near-perfect >= 8.6 score
     total = round(max(0.0, min(8.5, total)), 2)
 
     return {
         "aggregate_score": total,
+        "raw_rubric_sum": raw_rubric_sum,
         "breakdown": {
             "evidence_provenance_quality": evidence_pts,
             "claim_coverage_alignment": entail_pts,
@@ -3067,3 +3114,123 @@ def load_matching_grounding_intel(
                 return None
 
     return cand
+
+
+_STAGE_DIRECTION_PATTERNS: Dict[str, List[Tuple[str, str]]] = {
+    "KR": [
+        (
+            r"(?:종이|명패|시계|판정\s*칸|서류철|근태\s*카드|연락지|도장|가위|돋보기|빨간\s*실)[^.?!]{0,28}(?:뒤집습니다|놓습니다|내려놓습니다|표시합니다|비워\s*둡니다|나눕니다|덮습니다|찍습니다|자릅니다|긋습니다|밀어\s*냅니다)\.?$",
+            "Leaked non-spoken physical prop/papercut stage direction into spoken TTS narration.",
+        ),
+        (
+            r"^(?:책상\s*위|화면\s*속|종이\s*위)[^.?!]{0,36}(?:놓습니다|뒤집습니다|표시합니다|비워\s*둡니다|자릅니다|긋습니다)\.?$",
+            "Leaked camera/desk visual blocking cue into spoken TTS narration.",
+        ),
+    ],
+    "EN": [
+        (
+            r"^(?:on the desk|cut to|camera\s+(?:pans|zooms|tilts|cuts|holds)|flip\s+the\s+(?:paper|nameplate)|place\s+the\s+(?:card|file|clock))\b",
+            "Leaked non-spoken visual/camera stage direction into spoken TTS narration.",
+        ),
+    ],
+    "JA": [
+        (
+            r"(?:紙の|名札|時計|カード|判定欄)[^。？！]{0,24}(?:裏返します|置きます|表示します|空けておきます|切ります)[。.]?$",
+            "Leaked non-spoken visual stage direction into spoken TTS narration.",
+        ),
+    ],
+    "VN": [
+        (
+            r"^(?:trên\s+bàn|đặt\s+(?:thẻ|tờ|hồ\s+sơ)|lật\s+(?:bảng|thẻ)|để\s+trống\s+ô)\b",
+            "Leaked non-spoken visual stage direction into spoken TTS narration.",
+        ),
+    ],
+}
+
+
+def check_stage_direction_leakage(
+    lines: List[Dict[str, Any]],
+    market: str = "EN",
+) -> Tuple[bool, List[str]]:
+    """Detect physical desk/camera stage directions mistakenly placed inside spoken TTS lines."""
+    m = normalize_market_code(market)
+    patterns = _STAGE_DIRECTION_PATTERNS.get(m, []) + (_STAGE_DIRECTION_PATTERNS["EN"] if m != "EN" else [])
+    issues: List[str] = []
+    for ln in lines:
+        if not isinstance(ln, dict):
+            continue
+        lid = str(ln.get("line_id") or "")
+        txt = str(ln.get("text") or "").strip()
+        if not txt:
+            continue
+        sentences = [s.strip() for s in re.split(r"(?<=[.?!。])\s+", txt) if s.strip()]
+        flagged = False
+        for sent in sentences:
+            for pat, desc in patterns:
+                if re.search(pat, sent, re.IGNORECASE):
+                    issues.append(f"{lid}: {desc} ('{sent}')" if lid else f"{desc} ('{sent}')")
+                    flagged = True
+                    break
+            if flagged:
+                break
+    return (len(issues) == 0, issues)
+
+
+def check_within_script_redundancy(
+    beats: List[Dict[str, Any]],
+    evidence_ledger: List[Dict[str, Any]],
+    market: str = "EN",
+) -> Tuple[bool, List[str]]:
+    """Prevent claim recycling (>= 3 lines citing the same claim_id) and high-overlap paraphrase echoes."""
+    if not evidence_ledger or len(evidence_ledger) < 8:
+        return True, []
+
+    m = normalize_market_code(market)
+    claim_counts: Dict[str, List[str]] = {}
+    factual_entries: List[Tuple[str, str, set[str]]] = []
+    factual_total = 0
+
+    for b in beats:
+        if not isinstance(b, dict):
+            continue
+        bid = str(b.get("beat_id") or "")
+        for ln in b.get("lines", []) or []:
+            if not isinstance(ln, dict):
+                continue
+            lid = str(ln.get("line_id") or "")
+            txt = str(ln.get("text") or "").strip()
+            cids = [str(c) for c in (ln.get("claim_ids") or []) if c]
+            if cids:
+                factual_total += 1
+                for cid in cids:
+                    claim_counts.setdefault(cid, []).append(lid)
+            if txt and not bid.startswith("B1"):
+                core_t, _ = strip_attribution_prefix(txt, market=m)
+                toks = {t for t in re.findall(r"[a-z0-9가-힣À-ỹ\u3040-\u30ff\u4e00-\u9fff]{2,}", core_t.lower())}
+                if len(toks) >= 6:
+                    factual_entries.append((bid, lid, toks))
+
+    if factual_total < 12:
+        return True, []
+
+    issues: List[str] = []
+    for cid, lids in sorted(claim_counts.items()):
+        if len(lids) >= 3:
+            issues.append(
+                f"Claim '{cid}' is over-cited {len(lids)} times ({', '.join(lids)}); cap at 2 citations per claim and cover distinct ledger claims instead."
+            )
+
+    for i in range(len(factual_entries)):
+        b1, l1, w1 = factual_entries[i]
+        for j in range(i + 1, len(factual_entries)):
+            b2, l2, w2 = factual_entries[j]
+            union_sz = len(w1 | w2)
+            if union_sz == 0:
+                continue
+            jacc = len(w1 & w2) / union_sz
+            if jacc >= 0.65:
+                issues.append(
+                    f"High lexical duplication between {l1} ({b1}) and {l2} ({b2}) (Jaccard={jacc:.0%}); consolidate repeated explanation."
+                )
+
+    return (len(issues) == 0, issues)

@@ -15,7 +15,9 @@ Audit the S03 script against the verified `evidence_ledger`.
 9. `claim_coverage_gate`: Proportional coverage >= 60% of `evidence_ledger` claims (`100%` of verified `primary_catalyst` claims and `>= 75%` of verified `transmission_mechanism` claims), with zero small-sample loopholes.
 10. `statement_claim_alignment_ok`: Line-by-line audit confirming cited `claim_ids` preserve factual overlap, scope, and causal polarity without unverified Beat 1 elevation.
 11. `anti_audit_speak_gate`: Narration MUST NEVER read internal dossier/missing-document excuses aloud (e.g., `"official documents were not obtained"`, `"공식 문건은 확보되지 않았습니다"`, `"기사 원문은 확보되지 않았습니다"`).
-12. `narrative_case_balance_gate`: For full-length scripts (`>= 6` ledger claims), reject dry statutory textbook lectures (`statute` claims `> 35%` of ledger or spoken lines, `>= 4` consecutive statute-only lines, or `< 2` chronological non-statute case events) and verify tangible visualizable story progression across Beats 2–5 (especially critical for `papercut_stopmotion`).
+12. `anti_stage_direction_gate`: Narration `text` MUST be 100% pure spoken TTS copy and MUST NEVER leak physical desk/camera stage directions aloud (e.g., `"종이 명패를 뒤집습니다."`, `"근태 카드를 놓습니다."`, `"On the desk, flip the nameplate."`). Physical papercut visual cues belong in `stage_direction` / `visual_hook`, never spoken aloud.
+13. `narrative_case_balance_gate`: For full-length scripts (`>= 6` ledger claims), reject dry statutory textbook lectures (`statute` claims `> 35%` of ledger or spoken lines, `>= 4` consecutive statute-only lines, or `< 2` chronological non-statute case events) and verify tangible visualizable story progression across Beats 2–5 via concrete actors, events, `stage_direction`, and `visual_hook` (do NOT require spoken stage directions in narration `text`).
+14. `spoken_redundancy_gate`: Do not repeat Beat 1/3 claims near-verbatim in Beat 5, and do not over-recycle the same `claim_id` (`>= 3` citations) or paraphrase the same clause across Beats 3–4.
 
 ## Output Schema Requirements
 Produce pure valid JSON matching:
@@ -34,7 +36,9 @@ Produce pure valid JSON matching:
     "claim_coverage_gate": true,
     "statement_claim_alignment_ok": true,
     "anti_audit_speak_gate": true,
-    "narrative_case_balance_gate": true
+    "anti_stage_direction_gate": true,
+    "narrative_case_balance_gate": true,
+    "spoken_redundancy_gate": true
   },
   "violations": [
     {

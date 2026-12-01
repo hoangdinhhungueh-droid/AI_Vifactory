@@ -4,15 +4,19 @@
 
 from pathlib import Path
 
-from app.schemas.story_contracts import StoryScriptCriticGates, StoryScriptPayload
+from app.schemas.story_contracts import EvidenceClaim, StoryScriptCriticGates, StoryScriptPayload
 from app.services.model_gateway import ModelGateway
 from app.services.story_provenance_engine import (
     check_audit_speak_leakage,
     check_narrative_case_balance,
     check_script_double_hedging,
+    check_stage_direction_leakage,
+    check_within_script_redundancy,
     compute_calibrated_script_score,
+    corroborate_evidence_ledger,
     dehedge_predicate,
     expected_qualifier_bucket,
+    is_homepage_only_url,
     line_matches_expected_qualifier,
     summarize_evidence_provenance,
 )
@@ -278,9 +282,105 @@ def test_s04_enforces_deterministic_hook_guard_and_scope_notes():
     root = Path(__file__).resolve().parent.parent
     s04_src = (root / "stages" / "s04_critic_script.py").read_text(encoding="utf-8")
     assert "det_hook_ok = bool(hook_ok)" in s04_src
-    assert 'if det_hook_ok and g_name == "hook_within_20s":' in s04_src
-    assert 'if not det_hook_ok and g_map.get("hook_within_20s") is False:' in s04_src
+    assert "if det_hook_ok and g_name == \"hook_within_20s\":" in s04_src
+    assert 'if g_map.get("hook_within_20s") is False and (not det_hook_ok or "hook_within_20s" in kept_llm_gates):' in s04_src
 
     prompt_md = (root / "config" / "prompts" / "story_forensic" / "s04_critic_script.md").read_text(encoding="utf-8")
     assert "deterministic_hook_ok" in prompt_md
     assert "RSS/aggregator link" in prompt_md
+
+
+def test_stage_direction_leakage_catches_spoken_props_and_allows_journalism():
+    """Physical desk/papercut stage directions must be blocked from spoken TTS lines."""
+    bad = [
+        {"line_id": "B2_L02", "text": "종이 명패를 뒤집습니다."},
+        {"line_id": "B3_L02", "text": "종이 시계에 자정을 표시합니다."},
+        {"line_id": "B5_L03", "text": "책상 위 종이 시계 옆에 근태 카드를 놓습니다. 이 밤의 호출은 근로시간입니까?"},
+    ]
+    ok_bad, bad_issues = check_stage_direction_leakage(bad, market="KR")
+    assert not ok_bad and len(bad_issues) == 3
+
+    ok_en, en_issues = check_stage_direction_leakage(
+        [{"line_id": "B2_L02", "text": "On the desk, flip the paper nameplate upside down."}],
+        market="EN",
+    )
+    assert not ok_en and len(en_issues) == 1
+
+    good = [
+        {"line_id": "B1_L01", "text": "언론 보도에 따르면 관계 당국이 조사에 착수했습니다."},
+        {"line_id": "B2_L02", "text": "경고 신호는 분명했습니다."},
+    ]
+    ok_good, good_issues = check_stage_direction_leakage(good, market="KR")
+    assert ok_good and good_issues == []
+
+
+def test_homepage_and_rss_provenance_and_corroboration_guards():
+    """Bare official homepages are capped; duplicate RSS URLs cannot self-corroborate or clone primary_catalyst."""
+    assert is_homepage_only_url("https://www.scourt.go.kr")
+    assert is_homepage_only_url("https://www.law.go.kr/")
+    assert not is_homepage_only_url("https://www.sec.gov/litigation/litreleases/lr17192.htm")
+
+    court_home = EvidenceClaim(
+        claim_id="C005",
+        claim="대법원 홈페이지만 적힌 과거 벌금형 주장",
+        source_url="https://www.scourt.go.kr",
+        source_name="Supreme Court of Korea",
+        source_type="court",
+        doc_type="regulatory_notice",
+        speaker="journalist",
+        legal_status="alleged",
+        procedural_status="reported_event",
+        verification_status="verified_primary",
+        confidence="high",
+    )
+    assert court_home.doc_type == "news_article"
+    assert court_home.verification_status == "unverified_secondary"
+    assert court_home.confidence == "low"
+    assert court_home.credibility_tier == "unconfirmed_claim"
+
+    statute_home = EvidenceClaim(
+        claim_id="C011",
+        claim="근로기준법 제76조의2는 직장 내 괴롭힘을 금지한다",
+        source_url="https://www.law.go.kr",
+        source_name="National Law Information Center",
+        source_type="gov",
+        doc_type="statute",
+        speaker="official",
+        legal_status="fact",
+        procedural_status="reported_event",
+        verification_status="verified_primary",
+        confidence="high",
+    )
+    assert statute_home.procedural_status == "legislative_enacted"
+    assert statute_home.verification_status == "corroborated_secondary"
+    assert statute_home.confidence == "medium"
+
+    same_rss = "https://news.google.com/rss/articles/SAME123"
+    claims = [
+        {"claim_id": "C006", "claim": "Outlet A reported midnight summons of 400 staff.", "source_name": "Outlet A", "source_url": same_rss, "source_type": "press", "verification_status": "unverified_secondary", "causal_role": "primary_catalyst", "confidence": "high"},
+        {"claim_id": "C007", "claim": "Outlet B repeated midnight summons probe of 400 staff.", "source_name": "Outlet B", "source_url": same_rss, "source_type": "press", "verification_status": "unverified_secondary", "causal_role": "primary_catalyst", "confidence": "high"},
+    ]
+    corr = corroborate_evidence_ledger(claims, market="EN")
+    assert all(c["verification_status"] == "unverified_secondary" for c in corr)
+    assert all(c["confidence"] != "high" for c in corr)
+    assert sum(1 for c in corr if c.get("causal_role") == "primary_catalyst") == 1
+
+
+def test_within_script_redundancy_and_calibrated_raw_sum():
+    """Over-cited claims (>=3) fail redundancy check; calibrated rubric exposes exact raw_rubric_sum."""
+    ledger = [{"claim_id": f"C{i:03d}", "doc_type": "news_article", "verification_status": "corroborated_secondary"} for i in range(1, 11)]
+    beats = [
+        {"beat_id": "B1_hook", "lines": [{"line_id": f"B1_L0{i}", "text": f"Line {i}", "claim_ids": ["C001"]} for i in range(1, 4)]},
+        {"beat_id": "B2_setup", "lines": [{"line_id": f"B2_L0{i}", "text": f"Setup fact {i}", "claim_ids": [f"C00{i+1}"]} for i in range(1, 4)]},
+        {"beat_id": "B3_scheme", "lines": [{"line_id": f"B3_L0{i}", "text": f"Scheme analysis alpha bravo charlie delta echo {i}", "claim_ids": [f"C00{i+4}"]} for i in range(1, 4)]},
+        {"beat_id": "B4_crack", "lines": [{"line_id": f"B4_L0{i}", "text": f"Crack point {i}", "claim_ids": ["C001"]} for i in range(1, 4)]},
+    ]
+    ok_red, red_issues = check_within_script_redundancy(beats, ledger, market="EN")
+    assert not ok_red and any("C001" in iss for iss in red_issues)
+
+    gates = {k: True for k in StoryScriptCriticGates().model_dump()}
+    claim_audit = {"coverage_ratio": 0.9, "catalysts_ok": True, "statement_claim_map_present": True, "polarity_mismatches": [], "beat1_unverified_elevation": False, "unverified_attribution_gaps": []}
+    score_res = compute_calibrated_script_score(gates, ledger, claim_audit, 0)
+    bd = score_res["breakdown"]
+    expected_sum = round(bd["evidence_provenance_quality"] + bd["claim_coverage_alignment"] + bd["legal_procedural_precision"] + bd["language_and_market_fit"] + bd["structure_pacing_and_tts"], 2)
+    assert score_res["raw_rubric_sum"] == expected_sum

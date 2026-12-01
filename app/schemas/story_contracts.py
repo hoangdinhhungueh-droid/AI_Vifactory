@@ -138,6 +138,7 @@ class EvidenceClaim(BaseModel):
             return data
         out = dict(data)
         from app.services.story_provenance_engine import (
+            is_homepage_only_url,
             is_official_portal_name,
             is_primary_official_domain,
             is_reputable_press_domain,
@@ -150,11 +151,30 @@ class EvidenceClaim(BaseModel):
         doc_type = str(out.get("doc_type") or "unknown").lower()
         proc_status = str(out.get("procedural_status") or "unknown").lower()
         legal_status = str(out.get("legal_status") or "alleged").lower()
+        if doc_type == "statute" and proc_status in ("unknown", "reported_event"):
+            proc_status = "legislative_enacted"
+            out["procedural_status"] = "legislative_enacted"
+        if src_type == "court" and str(out.get("speaker") or "").lower() in ("journalist", "reporter") and doc_type == "regulatory_notice":
+            doc_type = "news_article"
+            out["doc_type"] = "news_article"
         conf_supplied = "confidence" in out and out.get("confidence") is not None
         ver_supplied = "verification_status" in out and out.get("verification_status") is not None
         is_rss = is_rss_or_aggregator_url(src_url)
+        is_homepage = is_homepage_only_url(src_url) and is_primary_official_domain(src_url)
         is_official = is_official_portal_name(src_name) or is_primary_official_domain(src_url)
         is_rep = is_reputable_press_domain(src_url, src_name)
+
+        if is_homepage:
+            if doc_type == "statute":
+                if out.get("verification_status") in (None, "", "verified_primary"):
+                    out["verification_status"] = "corroborated_secondary"
+                out["evidence_tier"] = "secondary"
+                out["confidence"] = "medium"
+            else:
+                out["verification_status"] = "unverified_secondary"
+                out["evidence_tier"] = "secondary"
+                out["confidence"] = "low"
+                out["credibility_tier"] = "unconfirmed_claim"
 
         if is_rss:
             if is_official:
@@ -171,6 +191,8 @@ class EvidenceClaim(BaseModel):
                 if out.get("doc_type") in ("unknown", "rss_snippet"):
                     out["doc_type"] = "news_article"
                 out["evidence_tier"] = "secondary"
+                if out.get("confidence") == "high" or not conf_supplied:
+                    out["confidence"] = "medium"
                 if out.get("credibility_tier") in ("unconfirmed_claim", None, ""):
                     out["credibility_tier"] = "press_allegation"
             else:
@@ -184,7 +206,7 @@ class EvidenceClaim(BaseModel):
                 # Unverified RSS rumors cannot serve as primary catalyst
                 if out.get("causal_role") == "primary_catalyst":
                     out["causal_role"] = "background_context"
-        elif not ver_supplied:
+        elif not is_homepage and not ver_supplied:
             if src_type in ("court", "regulator", "gov"):
                 if is_primary_official_domain(src_url) or is_official:
                     out["verification_status"] = "verified_primary"
@@ -330,6 +352,11 @@ class StorySceneLine(BaseModel):
         default=None,
         description="stamp | ruler_measure | compass_arc | cutout | none"
     )
+    stage_direction: Optional[str] = Field(
+        default=None,
+        description="Non-spoken visual/papercut desk action cue for S05 — never spoken by TTS"
+    )
+    tts_eligible: bool = Field(default=True)
 
     @field_validator("line_id", mode="before")
     @classmethod
@@ -345,6 +372,8 @@ class StoryScriptBeat(BaseModel):
     target_duration_s: float = 0.0
     lines: List[StorySceneLine] = Field(default_factory=list)
     word_count: int = 0
+    spoken_unit_count: Optional[int] = None
+    spoken_unit_type: Optional[str] = None
 
 
 class StoryScriptPayload(BaseModel):
@@ -387,6 +416,7 @@ class StoryScriptCriticGates(BaseModel):
     living_warning_gate: bool = True
     spoken_redundancy_gate: bool = True
     anti_audit_speak_gate: bool = True
+    anti_stage_direction_gate: bool = True
     narrative_case_balance_gate: bool = True
 
 

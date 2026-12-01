@@ -123,7 +123,9 @@ def run(ctx: RunContext) -> StageArtifact:
             check_audit_speak_leakage,
             check_market_entity_appropriateness,
             check_narrative_case_balance,
+            check_stage_direction_leakage,
             check_target_market_language_purity,
+            check_within_script_redundancy,
             compute_calibrated_script_score,
             extract_claim_elements,
             line_matches_expected_qualifier,
@@ -727,8 +729,18 @@ def run(ctx: RunContext) -> StageArtifact:
                             "detail": f"Line '{l2_id}' in {b2_id} duplicates line '{l1_id}' in {b1_id} near-verbatim (overlap {containment:.0%}).",
                         })
 
+        within_red_ok, within_red_issues = check_within_script_redundancy(beats, evidence_list, market=market)
+        if not within_red_ok:
+            spoken_redundancy_ok = False
+            for r_issue in within_red_issues:
+                violations.append({
+                    "line_id": None,
+                    "gate": "spoken_redundancy_gate",
+                    "detail": r_issue,
+                })
+
         # ------------------------------------------------------------------
-        # Gate 13: Anti-Audit-Speak Gate (Zero Internal Caveat Leakage)
+        # Gate 13: Anti-Audit-Speak & Anti-Stage-Direction Gates
         # Gate 14: Narrative Case Balance & Visualizability Gate (Anti-Textbook)
         # ------------------------------------------------------------------
         audit_speak_ok, audit_speak_issues = check_audit_speak_leakage(all_lines, market=market)
@@ -738,6 +750,16 @@ def run(ctx: RunContext) -> StageArtifact:
                     "line_id": None,
                     "gate": "anti_audit_speak_gate",
                     "detail": issue,
+                })
+
+        stage_dir_ok, stage_dir_issues = check_stage_direction_leakage(all_lines, market=market)
+        if not stage_dir_ok:
+            for s_issue in stage_dir_issues:
+                s_lid = s_issue.split(":", 1)[0].strip() if ":" in s_issue else None
+                violations.append({
+                    "line_id": s_lid if (s_lid and s_lid.startswith("B")) else None,
+                    "gate": "anti_stage_direction_gate",
+                    "detail": s_issue,
                 })
 
         narrative_balance_ok, narrative_balance_issues, narrative_balance_summary = check_narrative_case_balance(
@@ -792,9 +814,9 @@ def run(ctx: RunContext) -> StageArtifact:
                         f"Preset Style: {preset_raw}\n"
                         f"Script Under Audit:\n{json.dumps(script_summary, indent=2, ensure_ascii=False)}\n\n"
                         f"Evidence Ledger:\n{json.dumps(evidence_list, indent=2, ensure_ascii=False)}\n\n"
-                        "Audit the script against all 12 evaluation gates (provenance verification, "
+                        "Audit the script against all 14 evaluation gates (provenance verification, "
                         "legal/procedural qualifier specificity, script/institutional purity, causal polarity & claim coverage, "
-                        "anti_audit_speak_gate, and narrative_case_balance_gate). "
+                        "anti_audit_speak_gate, anti_stage_direction_gate, spoken_redundancy_gate, and narrative_case_balance_gate). "
                         f"NOTE: Deterministic TTS timing already verified duration={measured_dur:.2f}s ({measured_units} {unit_type}) "
                         f"against preset window [{d_min:.0f}s, {d_max:.0f}s] with deterministic_duration_ok={det_duration_ok}; do NOT invent a word-count or 180s-floor mismatch when deterministic_duration_ok=True.\n"
                         f"NOTE: deterministic_hook_ok={det_hook_ok} has already verified Beat 1 speech duration against the <= 25s cap; do NOT fail hook_within_20s demanding downstream S09 TTS measurement when deterministic_hook_ok=True.\n"
@@ -859,7 +881,8 @@ def run(ctx: RunContext) -> StageArtifact:
                         if det_duration_ok and g_name == "duration_estimate_in_window":
                             continue
                         if det_hook_ok and g_name == "hook_within_20s":
-                            continue
+                            if re.search(r"tts|실측|목표값|25초|25\s*sec|duration|measured|runtime", str(v.get("detail", "")), re.IGNORECASE):
+                                continue
                         target_ln = all_lines_dict.get(lid)
                         if target_ln and _is_editorial_pattern_interrupt(target_ln, str(target_ln.get("text", "")), market=market):
                             if g_name in ("statement_claim_alignment_ok", "legal_language_matches_status", "every_factual_line_has_claim_id", "market_entity_appropriateness", "pattern_interrupt_gap_ok"):
@@ -882,7 +905,7 @@ def run(ctx: RunContext) -> StageArtifact:
                             claims_ok = False
                         if g_map.get("legal_language_matches_status") is False and "legal_language_matches_status" in kept_llm_gates:
                             legal_ok = False
-                        if not det_hook_ok and g_map.get("hook_within_20s") is False:
+                        if g_map.get("hook_within_20s") is False and (not det_hook_ok or "hook_within_20s" in kept_llm_gates):
                             hook_ok = False
                         if g_map.get("pattern_interrupt_gap_ok") is False and "pattern_interrupt_gap_ok" in kept_llm_gates:
                             pattern_ok = False
@@ -896,6 +919,10 @@ def run(ctx: RunContext) -> StageArtifact:
                             claim_coverage_ok = False
                         if g_map.get("anti_audit_speak_gate") is False and "anti_audit_speak_gate" in kept_llm_gates:
                             audit_speak_ok = False
+                        if g_map.get("anti_stage_direction_gate") is False and "anti_stage_direction_gate" in kept_llm_gates:
+                            stage_dir_ok = False
+                        if g_map.get("spoken_redundancy_gate") is False and "spoken_redundancy_gate" in kept_llm_gates:
+                            spoken_redundancy_ok = False
                         if g_map.get("narrative_case_balance_gate") is False and "narrative_case_balance_gate" in kept_llm_gates:
                             narrative_balance_ok = False
                     for feed in parsed_critic.get("feedback", []):
@@ -931,6 +958,7 @@ def run(ctx: RunContext) -> StageArtifact:
             and living_warning_ok
             and spoken_redundancy_ok
             and audit_speak_ok
+            and stage_dir_ok
             and narrative_balance_ok
             and bool(claim_audit["passed"])
         )
@@ -951,6 +979,7 @@ def run(ctx: RunContext) -> StageArtifact:
             "living_warning_gate": living_warning_ok,
             "spoken_redundancy_gate": spoken_redundancy_ok,
             "anti_audit_speak_gate": audit_speak_ok,
+            "anti_stage_direction_gate": stage_dir_ok,
             "narrative_case_balance_gate": narrative_balance_ok,
         }
 
@@ -962,12 +991,13 @@ def run(ctx: RunContext) -> StageArtifact:
             has_explainer_filler=has_explainer_filler,
         )
         rubric_score = float(calibrated["aggregate_score"])
+        raw_rubric_sum = float(calibrated.get("raw_rubric_sum", rubric_score))
 
         if not programmatic_pass:
             verdict_str = "fail"
             if llm_score is not None:
-                agg_score = min(rubric_score, float(llm_score), 6.5)
-                score_source = "llm_critic_capped"
+                agg_score = round(min(rubric_score, float(llm_score), 6.5), 2)
+                score_source = "llm_judge"
             else:
                 agg_score = rubric_score
                 score_source = "deterministic_calibrated_rubric"
@@ -977,12 +1007,12 @@ def run(ctx: RunContext) -> StageArtifact:
             score_source = "deterministic_calibrated_rubric"
         elif llm_verdict in ("fail", "revise"):
             verdict_str = llm_verdict
-            agg_score = min(float(llm_score) if llm_score is not None else rubric_score, 7.2)
-            score_source = "llm_critic"
+            agg_score = round(min(float(llm_score) if llm_score is not None else rubric_score, 7.2), 2)
+            score_source = "llm_judge"
         elif llm_score is not None:
             verdict_str = "pass"
-            agg_score = round(float(llm_score), 2)
-            score_source = "llm_critic"
+            agg_score = round(min(float(llm_score), raw_rubric_sum), 2)
+            score_source = "llm_judge"
         else:
             verdict_str = "pass"
             agg_score = rubric_score
@@ -1067,15 +1097,22 @@ def run(ctx: RunContext) -> StageArtifact:
             {
                 "critic_id": "Narrative-Visualizability-Gate",
                 "role": "Anti-Textbook Narrative Arc & Visualizability",
-                "score": 8.8 if (narrative_balance_ok and audit_speak_ok) else 4.2,
-                "verdict": "pass" if (narrative_balance_ok and audit_speak_ok) else "fail",
+                "score": 8.8 if (narrative_balance_ok and audit_speak_ok and stage_dir_ok and spoken_redundancy_ok) else 4.2,
+                "verdict": "pass" if (narrative_balance_ok and audit_speak_ok and stage_dir_ok and spoken_redundancy_ok) else "fail",
                 "feedback": [
-                    f"Case-driven narrative verified (statute_ratio={narrative_balance_summary['statute_ratio']:.0%}, zero audit-speak leaks)."
+                    f"Case-driven narrative verified (statute_ratio={narrative_balance_summary['statute_ratio']:.0%}, zero audit/stage leaks)."
                 ]
-                if (narrative_balance_ok and audit_speak_ok)
-                else (narrative_balance_issues + audit_speak_issues)[:3],
+                if (narrative_balance_ok and audit_speak_ok and stage_dir_ok and spoken_redundancy_ok)
+                else (narrative_balance_issues + audit_speak_issues + stage_dir_issues + within_red_issues)[:3],
             },
         ]
+        payload["score_arithmetic"] = {
+            "rubric_sum": raw_rubric_sum,
+            "deterministic_fallback_score": rubric_score,
+            "llm_raw_score": llm_score,
+            "sub_critic_mean": round(sum(float(v["score"]) for v in payload["verdicts"]) / max(1, len(payload["verdicts"])), 2),
+            "capped_by_rubric": bool(llm_score is not None and float(llm_score) > raw_rubric_sum),
+        }
 
     # Non-story preset calibrated dry-run path
     elif ctx.dry_run or not scenes:
