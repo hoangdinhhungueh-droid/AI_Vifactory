@@ -1362,15 +1362,7 @@ def _render_claim_sentence(
                     raw = f"{unv_leads[l_idx]}{fact_stripped_h}"
             elif bucket in ("alleged", "press_charge"):
                 if has_bucket_qualifier:
-                    if slot_idx % 4 == 0:
-                        alleged_leads = [
-                            "보도에 따르면, ",
-                            "당시 취재 내용을 보면, ",
-                            "보도된 경위를 보면, ",
-                        ]
-                        raw = f"{alleged_leads[(slot_idx // 4) % len(alleged_leads)]}{fact_stripped_h}"
-                    else:
-                        raw = fact_h
+                    raw = fact_h
                 else:
                     alleged_leads = [
                         "언론 보도에 따르면, ",
@@ -3104,7 +3096,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "   - When citing analytical findings or allegations, use softened reported verbs ('넘겼다는 분석입니다', '넘긴 것으로 전해졌습니다'), NEVER definitive past tense ('넘겼습니다').\n"
                         "6. SOURCE SPECIFICITY & CLAIM INTEGRITY (S04 Audit Strict Gate):\n"
                         "   - Name the exact media outlet (source_name) in EVERY press/secondary sentence; NEVER attribute unverified, RSS, or foreign press claims directly to government ministries, regulators, or financial institutions without naming the outlet and marking unverified status ('<매체명>의 확인되지 않은 초기 보도에 따르면' / '미확인 보도인 <매체명>에 따르면').\n"
-                        "   - Preserve each single claim's exact causal polarity, participants, scope, and numeric figure verbatim; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위'), preserve event sequence anchors (e.g. '보도 직후' vs event itself), NEVER merge two outlets with differing numbers into one sentence, and NEVER invent ungrounded dates or scene-setting phrases.\n"
+                        "   - Preserve each single claim's exact causal polarity, participants, scope, and numeric figure verbatim; keep full agency titles (e.g. '고용노동부') alongside statutory nouns; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위'), preserve event sequence anchors (e.g. '보도 직후' vs event itself); NEVER write '공식 발표' when stating official documents are absent (write '공식 문건'); NEVER invent ungrounded dates or scene-setting phrases.\n"
                         "   - Every factual line across ALL 5 beats (including B5_aftermath) MUST carry matching claim_ids; ONLY 2-6 word pattern interrupts or one short closing question may omit claim_ids.\n\n"
                     )
                 elif market == "JA":

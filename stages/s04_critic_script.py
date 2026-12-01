@@ -385,6 +385,8 @@ def run(ctx: RunContext) -> StageArtifact:
             t_norm = re.sub(r"[,\s]+", "", term)
             if term in all_text_lower or (len(t_norm) >= 2 and t_norm in all_text_nospace):
                 return True
+            if len(t_norm) >= 5 and re.fullmatch(r"[가-힣]+", t_norm) and t_norm[-3:] in all_text_nospace:
+                return True
             t_words = term.split()
             if len(t_words) >= 3:
                 head_phrase = " ".join(t_words[:2])
