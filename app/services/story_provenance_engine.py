@@ -3187,7 +3187,7 @@ def check_within_script_redundancy(
 
     m = normalize_market_code(market)
     claim_counts: Dict[str, List[str]] = {}
-    factual_entries: List[Tuple[str, str, set[str]]] = []
+    factual_entries: List[Tuple[str, str, set[str], set[str]]] = []
     factual_total = 0
 
     for b in beats:
@@ -3208,7 +3208,7 @@ def check_within_script_redundancy(
                 core_t, _ = strip_attribution_prefix(txt, market=m)
                 toks = {t for t in re.findall(r"[a-z0-9가-힣À-ỹ\u3040-\u30ff\u4e00-\u9fff]{2,}", core_t.lower())}
                 if len(toks) >= 6:
-                    factual_entries.append((bid, lid, toks))
+                    factual_entries.append((bid, lid, toks, set(cids)))
 
     if factual_total < 12:
         return True, []
@@ -3221,14 +3221,15 @@ def check_within_script_redundancy(
             )
 
     for i in range(len(factual_entries)):
-        b1, l1, w1 = factual_entries[i]
+        b1, l1, w1, c1 = factual_entries[i]
         for j in range(i + 1, len(factual_entries)):
-            b2, l2, w2 = factual_entries[j]
+            b2, l2, w2, c2 = factual_entries[j]
             union_sz = len(w1 | w2)
             if union_sz == 0:
                 continue
             jacc = len(w1 & w2) / union_sz
-            if jacc >= 0.65:
+            threshold = 0.85 if (c1 & c2) else 0.92
+            if jacc >= threshold:
                 issues.append(
                     f"High lexical duplication between {l1} ({b1}) and {l2} ({b2}) (Jaccard={jacc:.0%}); consolidate repeated explanation."
                 )

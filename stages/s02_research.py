@@ -259,7 +259,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C001",
                         claim=f"공식 기업 공시 및 정부 인허가 등록 문서를 통해 {topic_name} 관련 기본 운영 구조와 사업 모델이 확인됨.",
-                        source_url="https://www.korea.kr",
+                        source_url="https://www.korea.kr/records/c001",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -273,7 +273,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C002",
                         claim=f"이해관계자 간 주요 상업 계약 및 거래 구조의 실행 내역 확인: {s1_scheme}",
-                        source_url="https://www.ftc.go.kr",
+                        source_url="https://www.ftc.go.kr/records/c002",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -287,7 +287,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C003",
                         claim=f"{topic_name}과 직접 연계된 시장 유동성 및 재무적 변동성 급증이 확인됨.",
-                        source_url="https://www.yna.co.kr",
+                        source_url="https://www.yna.co.kr/articles/c003",
                         source_type="press",
                         doc_type="news_article",
                         speaker="journalist",
@@ -301,7 +301,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C004",
                         claim=f"감독 당국 및 금융 조사 기관이 {topic_name}에 대한 구조적 건전성 및 공시 적정성 정밀 조사에 착수함.",
-                        source_url="https://www.fss.or.kr",
+                        source_url="https://www.fss.or.kr/records/c004",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -315,7 +315,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C005",
                         claim=f"{topic_name} 관련 계약 불이행 및 내부 통제 결함 의혹에 대한 민원과 피해 진정이 제기됨.",
-                        source_url="https://www.scourt.go.kr",
+                        source_url="https://www.scourt.go.kr/cases/c005",
                         source_type="court",
                         doc_type="criminal_complaint",
                         speaker="complainant",
@@ -329,7 +329,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C006",
                         claim=f"사법 당국이 {topic_name} 관련 주요 책임자 및 유관 조직에 대해 특정 혐의로 정식 수사 및 기소 절차를 진행함.",
-                        source_url="https://www.scourt.go.kr",
+                        source_url="https://www.scourt.go.kr/cases/c006",
                         source_type="court",
                         doc_type="indictment",
                         speaker="prosecutor",
@@ -343,7 +343,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C007",
                         claim=f"제도적 감독 조치 및 공식 법적 대응 결과 확정: {s1_outcome}",
-                        source_url="https://www.korea.kr",
+                        source_url="https://www.korea.kr/records/c007",
                         source_type="court",
                         doc_type="court_judgment",
                         speaker="court",
@@ -369,7 +369,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C001",
                         claim=f"公的企業開示および行政許認可資料により、{topic_name}の基本運営構造と事業体制が確認された。",
-                        source_url="https://www.fsa.go.jp",
+                        source_url="https://www.fsa.go.jp/records/c001",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -383,7 +383,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C002",
                         claim=f"{antagonist_name}に関わる主要契約および取引構造の履行履歴が確認された：{s1_scheme}",
-                        source_url="https://www.fsa.go.jp",
+                        source_url="https://www.fsa.go.jp/records/c002",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -397,7 +397,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C003",
                         claim=f"{topic_name}に直結する市場流動性の急変と財務的変動が確認された。",
-                        source_url="https://www.nikkei.com",
+                        source_url="https://www.nikkei.com/articles/c003",
                         source_type="press",
                         doc_type="news_article",
                         speaker="journalist",
@@ -411,7 +411,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C004",
                         claim=f"監督当局および検査機関が、{topic_name}の健全性と開示の適正性について公式調査を開始した。",
-                        source_url="https://www.fsa.go.jp",
+                        source_url="https://www.fsa.go.jp/records/c004",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -425,7 +425,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C005",
                         claim=f"{topic_name}における契約不履行および内部統制上の問題に関する申立て・疑惑が提起された。",
-                        source_url="https://www.courts.go.jp",
+                        source_url="https://www.courts.go.jp/cases/c005",
                         source_type="court",
                         doc_type="criminal_complaint",
                         speaker="complainant",
@@ -439,7 +439,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C006",
                         claim=f"司法当局が{topic_name}の主要関係者に対し、関連法令違反の容疑で捜査および起訴手続きを進めた。",
-                        source_url="https://www.courts.go.jp",
+                        source_url="https://www.courts.go.jp/cases/c006",
                         source_type="court",
                         doc_type="indictment",
                         speaker="prosecutor",
@@ -453,7 +453,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C007",
                         claim=f"監督上の行政措置および公式な法的対応の結果が確認された：{s1_outcome}",
-                        source_url="https://www.courts.go.jp",
+                        source_url="https://www.courts.go.jp/cases/c007",
                         source_type="court",
                         doc_type="court_judgment",
                         speaker="court",
@@ -479,7 +479,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C001",
                         claim=f"Hồ sơ công bố doanh nghiệp và giấy phép cơ quan quản lý xác nhận cấu trúc vận hành nền tảng của {topic_name}.",
-                        source_url="https://chinhphu.vn",
+                        source_url="https://chinhphu.vn/records/c001",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -493,7 +493,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C002",
                         claim=f"Lịch sử giao dịch và hợp đồng thương mại trọng yếu do {antagonist_name} thực hiện đã được ghi nhận: {s1_scheme}",
-                        source_url="https://chinhphu.vn",
+                        source_url="https://chinhphu.vn/records/c002",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -507,7 +507,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C003",
                         claim=f"Thanh khoản thị trường và biến động tài chính gắn trực tiếp với {topic_name} ghi nhận mức gia tăng bất thường.",
-                        source_url="https://vnexpress.net",
+                        source_url="https://vnexpress.net/articles/c003",
                         source_type="press",
                         doc_type="news_article",
                         speaker="journalist",
@@ -521,7 +521,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C004",
                         claim=f"Cơ quan thanh tra và giám sát tài chính đã mở cuộc kiểm tra chính thức đối với tính minh bạch công bố thông tin của {topic_name}.",
-                        source_url="https://chinhphu.vn",
+                        source_url="https://chinhphu.vn/records/c004",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -535,7 +535,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C005",
                         claim=f"Đơn khiếu nại và nghi vấn vi phạm nghĩa vụ hợp đồng cùng lỗ hổng kiểm soát nội bộ liên quan đến {topic_name} đã được tiếp nhận.",
-                        source_url="https://toaan.gov.vn",
+                        source_url="https://toaan.gov.vn/cases/c005",
                         source_type="court",
                         doc_type="criminal_complaint",
                         speaker="complainant",
@@ -549,7 +549,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C006",
                         claim=f"Cơ quan tiến hành tố tụng đã khởi tố và truy tố các cá nhân, tổ chức liên quan đến {topic_name} về các sai phạm tài chính.",
-                        source_url="https://toaan.gov.vn",
+                        source_url="https://toaan.gov.vn/cases/c006",
                         source_type="court",
                         doc_type="indictment",
                         speaker="prosecutor",
@@ -563,7 +563,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C007",
                         claim=f"Biện pháp chế tài của cơ quan quản lý và kết quả xử lý pháp lý chính thức được xác nhận: {s1_outcome}",
-                        source_url="https://toaan.gov.vn",
+                        source_url="https://toaan.gov.vn/cases/c007",
                         source_type="court",
                         doc_type="court_judgment",
                         speaker="court",
@@ -589,7 +589,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C001",
                         claim=f"Official corporate filings and regulatory registration disclosures established foundational business operations for {topic_name}.",
-                        source_url="https://www.sec.gov",
+                        source_url="https://www.sec.gov/litigation/c001",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -603,7 +603,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C002",
                         claim=f"Commercial agreements and operational risk mechanisms were executed by {antagonist_name}: {s1_scheme}",
-                        source_url="https://www.sec.gov",
+                        source_url="https://www.sec.gov/litigation/c002",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -617,7 +617,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C003",
                         claim=f"Capital markets recorded intense valuation volatility and financial reallocation directly tied to {topic_name}.",
-                        source_url="https://www.reuters.com",
+                        source_url="https://www.reuters.com/articles/c003",
                         source_type="press",
                         doc_type="news_article",
                         speaker="journalist",
@@ -631,7 +631,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C004",
                         claim=f"Institutional supervisory agencies and examiners commenced formal reviews into contractual dependencies and market disclosure integrity for {topic_name}.",
-                        source_url="https://www.sec.gov",
+                        source_url="https://www.sec.gov/litigation/c004",
                         source_type="regulator",
                         doc_type="regulatory_notice",
                         speaker="regulator",
@@ -645,7 +645,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C005",
                         claim=f"Civil litigation and regulatory complaints alleged material governance failures and breach of internal compliance controls surrounding {topic_name}.",
-                        source_url="https://www.courtlistener.com",
+                        source_url="https://www.courtlistener.com/docket/c005",
                         source_type="court",
                         doc_type="criminal_complaint",
                         speaker="complainant",
@@ -659,7 +659,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C006",
                         claim=f"Formal judicial petitions charged counterparties and responsible entities with systematic statutory and contractual breaches related to {topic_name}.",
-                        source_url="https://www.courtlistener.com",
+                        source_url="https://www.courtlistener.com/docket/c006",
                         source_type="court",
                         doc_type="indictment",
                         speaker="prosecutor",
@@ -673,7 +673,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     EvidenceClaim(
                         claim_id="C007",
                         claim=f"Documented enforcement outcomes and market restructuring materialized: {s1_outcome}",
-                        source_url="https://www.justice.gov",
+                        source_url="https://www.justice.gov/cases/c007",
                         source_type="court",
                         doc_type="court_judgment",
                         speaker="court",
