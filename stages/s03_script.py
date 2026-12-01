@@ -515,6 +515,28 @@ def _soften_kr_reported_predicate(text: str, slot_idx: int = 0) -> str:
     return t
 
 
+def _is_safe_unverified_media_label(clean_src: str, market: str) -> bool:
+    """Return True only when clean_src is a genuine target-language media outlet (never a regulator or foreign-script agency)."""
+    src_val = (clean_src or "").strip()
+    if not src_val:
+        return False
+    from app.services.story_provenance_engine import is_official_portal_name
+
+    if is_official_portal_name(src_val):
+        return False
+    if re.search(
+        r"(?:감독원|위원회|노동부|법원|검찰|정부|당국|국세청|법무부|supervisory|ministry|commission|court|department|agency|regulator|service)",
+        src_val,
+        re.IGNORECASE,
+    ):
+        return False
+    m = (market or "EN").strip().upper()
+    if m in ("KR", "KO"):
+        if re.search(r"[A-Za-z]", src_val) or not re.search(r"[가-힣]", src_val):
+            return False
+    return True
+
+
 def _upgrade_prefix_for_bucket(
     pfx: str,
     bkt: str,
@@ -531,6 +553,7 @@ def _upgrade_prefix_for_bucket(
         return pfx
 
     clean_src = re.sub(r"\s*\([^)]*\)", "", source_name or "").strip()
+    safe_src = _is_safe_unverified_media_label(clean_src, m)
     if m == "KR":
         if "미확인" in pfx or "확인되지 않은" in pfx:
             return pfx
@@ -540,7 +563,7 @@ def _upgrade_prefix_for_bucket(
             return re.sub(r"보도에\s*(?:따르면|의하면),?", "미확인 초기 보도에 따르면,", pfx)
         if re.search(r"(?:언론|매체|기사)(?:에\s*(?:따르면|의하면)|를\s*보면),?", pfx):
             return re.sub(r"(?:에\s*(?:따르면|의하면)|를\s*보면),?", "의 미확인 초기 보도에 따르면,", pfx)
-        if clean_src:
+        if safe_src:
             return f"{clean_src}의 확인되지 않은 초기 보도에 따르면,"
         return "초기 미확인 보도에 따르면,"
     if m == "JA":
@@ -555,7 +578,7 @@ def _upgrade_prefix_for_bucket(
         return pfx
     return (
         f"According to early unverified reports by {clean_src},"
-        if clean_src
+        if safe_src
         else "According to early unverified reports,"
     )
 
@@ -3042,7 +3065,7 @@ def run(ctx: RunContext) -> StageArtifact:
                                         clean_src = re.sub(r"\s*\([^)]*\)", "", src).strip()
                                         _kr_unverified_pfx = (
                                             f"{clean_src}의 미확인 초기 보도에 따르면, "
-                                            if (clean_src and clean_src not in clean_txt)
+                                            if (_is_safe_unverified_media_label(clean_src, market) and clean_src not in clean_txt)
                                             else "초기 미확인 보도에 따르면, "
                                         )
                                         _kr_map = {

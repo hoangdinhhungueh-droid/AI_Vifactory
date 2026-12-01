@@ -14,6 +14,7 @@ from app.services.story_provenance_engine import (
     summarize_evidence_provenance,
 )
 from stages.s02_research import _filter_topically_relevant_claims
+from stages.s03_script import _upgrade_prefix_for_bucket
 
 
 def test_anti_goodhart_statute_scoring_penalty():
@@ -174,3 +175,23 @@ def test_court_journalist_alleged_maps_to_alleged_not_regulator():
         verification_status="verified_primary",
     )
     assert bkt == "alleged"
+
+
+def test_upgrade_prefix_blocks_english_and_regulator_names_in_kr_unverified():
+    """Never inject ASCII/English strings or official regulator names into localized unverified KR prefixes."""
+    safe_fallback = _upgrade_prefix_for_bucket(
+        "당국에 따르면,",
+        "unverified",
+        "KR",
+        source_name="Financial Supervisory Service (DART)",
+    )
+    assert safe_fallback == "초기 미확인 보도에 따르면,"
+    assert "Financial" not in safe_fallback
+
+    kr_media = _upgrade_prefix_for_bucket(
+        "당국에 따르면,",
+        "unverified",
+        "KR",
+        source_name="매일경제",
+    )
+    assert kr_media == "매일경제의 확인되지 않은 초기 보도에 따르면,"
