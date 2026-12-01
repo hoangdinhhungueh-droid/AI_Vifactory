@@ -3544,7 +3544,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         ln.line_id
                         for _, _, lns in cand_beats
                         for ln in lns
-                        if not ln.claim_ids and not _is_editorial_pattern_interrupt(ln, ln.text, market=market)
+                        if not ln.claim_ids and not _is_editorial_pattern_interrupt(ln.model_dump(), ln.text, market=market)
                     ]
                     double_hedging_ok, double_hedging_issues = check_script_double_hedging(flat_line_dicts, market=market)
                     has_filler = _detect_repetitive_explainer_filler(
