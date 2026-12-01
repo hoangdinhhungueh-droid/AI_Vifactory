@@ -2511,6 +2511,7 @@ def run(ctx: RunContext) -> StageArtifact:
 
         def _auto_repair_beats(cand_beats: List[Tuple[str, float, List[StorySceneLine]]]) -> List[Tuple[str, float, List[StorySceneLine]]]:
             from app.services.story_provenance_engine import (
+                dehedge_predicate as _dehedge_pred,
                 expected_qualifier_bucket as _exp_bkt,
                 line_matches_expected_qualifier as _m_qual,
                 strip_attribution_prefix as _strip_pfx,
@@ -3124,6 +3125,13 @@ def run(ctx: RunContext) -> StageArtifact:
                     for ln in cand_beats[0][2]:
                         ln.text = _compact_en_hook_line(ln.text, target_words=16)
 
+            # 11. Single-hedging normalization across all markets before _eval_llm_beats
+            for _, _, lns in cand_beats:
+                for ln in lns:
+                    _, pfx_found = _strip_pfx(ln.text, market=market)
+                    if pfx_found:
+                        ln.text = _dehedge_pred(ln.text, market=market)
+
             return cand_beats
 
         raw_beats: List[Tuple[str, float, List[Any]]] = []
@@ -3180,7 +3188,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "   - NEVER double a reporting lead with an active reporting verb in the same sentence (use EITHER '[매체명]은 ... 보도했습니다' OR '보도에 따르면 ...', NEVER '취재 보도에 의하면 [매체명]은 ... 보도했습니다').\n"
                         "   - STRICT FACT-VS-COMMENTARY BOUNDARY: Report ONLY facts the outlet actually stated inside factual lines with claim_ids; NEVER attach press claim_ids to narrator-invented analytical sub-questions that go beyond what the cited outlet reported (keep analytical framing clearly separated from '언론 취재 결과').\n"
                         "6. SOURCE SPECIFICITY & CLAIM INTEGRITY (S04 Audit Strict Gate):\n"
-                        "   - FULL LEDGER UTILIZATION: Weave ALL distinct case/timeline claims in the Evidence Ledger across B1-B5 (target >= 90% coverage) instead of padding beats with speculative follow-up questions.\n"
+                        "   - LEDGER UTILIZATION: Prioritize all specific, dated press/case claims in the Evidence Ledger across B1-B5 (target >= 75% coverage) instead of padding beats with speculative follow-up questions; avoid citing generic portal homepage links as if they were specific court judgments or filings.\n"
                         "   - Name the exact media outlet (source_name) in EVERY press/secondary sentence; NEVER attribute unverified, RSS, or foreign press claims directly to government ministries, regulators, or financial institutions without naming the outlet and marking unverified status ('<매체명>의 확인되지 않은 초기 보도에 따르면' / '미확인 보도인 <매체명>에 따르면').\n"
                         "   - For unverified_secondary claims whose dossier mentions a regulator or public registry, NEVER name that regulator/agency in the spoken sentence and NEVER narrate source-verification scaffolding; use ONE concise unverified reporting phrase only.\n"
                         "   - Preserve each single claim's exact causal polarity, participants, scope, and Arabic numeric figures verbatim (e.g. '400명', '8%', '제76조의2', '1,000만 원'); keep full agency titles (e.g. '고용노동부') alongside statutory nouns; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위').\n"
@@ -3733,8 +3741,8 @@ def run(ctx: RunContext) -> StageArtifact:
                         + "\n- ".join(repair_notes)
                         + "\nReturn ONLY corrected valid JSON starting with { and ending with }."
                     )
-                    retry_model = "claude-sonnet-5-5" if len(llm_beats) > 0 else "gpt-6.1-sol"
-                    retry_fallback = "gpt-6.1-sol" if retry_model == "claude-sonnet-5-5" else "claude-v4.1-flash"
+                    retry_model = "gpt-6.1-sol"
+                    retry_fallback = "claude-v4.1-flash"
                     raw_retry = gateway.call_llm(
                         prompt=repair_prompt,
                         model=retry_model,

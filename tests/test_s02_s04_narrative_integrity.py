@@ -11,6 +11,7 @@ from app.services.story_provenance_engine import (
     check_narrative_case_balance,
     check_script_double_hedging,
     compute_calibrated_script_score,
+    dehedge_predicate,
     expected_qualifier_bucket,
     line_matches_expected_qualifier,
     summarize_evidence_provenance,
@@ -262,3 +263,11 @@ def test_soften_kr_reported_predicate_preserves_normative_and_analytical_framing
     assert _soften_kr_reported_predicate(analytical_judg, slot_idx=0) == analytical_judg
     assert _soften_kr_reported_predicate(analytical_neg, slot_idx=1) == analytical_neg
     assert "것으로 전해졌습니다." in _soften_kr_reported_predicate(factual_claim, slot_idx=0)
+
+
+def test_dehedge_predicate_removes_kr_double_hedging():
+    """dehedge_predicate strips trailing reported ending when a lead attribution prefix is already present."""
+    raw = "관련 보도에 따르면, 해당 사안이 논의된 것으로 전해졌습니다."
+    cleaned = dehedge_predicate(raw, market="KR")
+    ok, issues = check_script_double_hedging([{"line_id": "B4_L04", "text": cleaned}], market="KR")
+    assert ok, f"Expected cleaned sentence to pass double-hedging gate, got {cleaned} -> {issues}"
