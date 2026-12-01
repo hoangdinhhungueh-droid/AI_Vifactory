@@ -700,15 +700,22 @@ def run(ctx: RunContext) -> StageArtifact:
         timeline = []
         llm_telemetry: Dict[str, Any] = {"model_name": None, "total_tokens": 0, "cost_usd": 0.0}
 
+        from core.paths import resolve_pending_tasks_dir
+
         b1_strategy: Dict[str, Any] = {}
-        pb1_path = ctx.paths.root / "pending_task_b1.json"
-        if pb1_path.is_file():
-            try:
-                pb1_loaded = json.loads(pb1_path.read_text(encoding="utf-8"))
-                if isinstance(pb1_loaded, dict):
-                    b1_strategy = pb1_loaded
-            except Exception as _pb1_load_err:
-                logger.debug(f"[S02_RESEARCH] Notice loading pending_task_b1.json: {_pb1_load_err}")
+        for pb1_path in (
+            ctx.paths.root / "pending_task_b1.json",
+            resolve_pending_tasks_dir() / f"{ctx.run_id}.json",
+            ctx.paths.repo_root / "pending_tasks" / f"{ctx.run_id}.json",
+        ):
+            if pb1_path.is_file():
+                try:
+                    pb1_loaded = json.loads(pb1_path.read_text(encoding="utf-8"))
+                    if isinstance(pb1_loaded, dict):
+                        b1_strategy = pb1_loaded
+                        break
+                except Exception as _pb1_load_err:
+                    logger.debug(f"[S02_RESEARCH] Notice loading {pb1_path}: {_pb1_load_err}")
 
         if not ctx.dry_run and system_prompt:
             try:
