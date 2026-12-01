@@ -361,10 +361,17 @@ def classify_claim_provenance(
         "합의", "동의의결", "과징금 납부", "settled", "consent decree", "without admitting",
         "和解", "同意審決", "hòa giải", "thỏa thuận dàn xếp",
     ))
-    has_proposed_bill = any(k in combined_low for k in (
-        "발의", "추진", "입법예고", "검토", "계획", "초안", "시행 예정", "proposed", "bill introduced",
-        "draft rule", "under consideration", "planned", "検討", "法案", "方針", "予定", "dự thảo", "đề xuất",
+    has_investigative_review = any(k in combined_low for k in (
+        "근로감독", "조사 착수", "조사 중", "경위 파악", "수사", "내사", "검찰", "경찰",
+        "출석기록을 검토", "소통자료", "investigation", "probe", "inquiry", "inspection",
     ))
+    has_proposed_bill = (
+        not has_investigative_review
+        and any(k in combined_low for k in (
+            "발의", "추진", "입법예고", "검토", "계획", "초안", "시행 예정", "proposed", "bill introduced",
+            "draft rule", "under consideration", "planned", "検討", "法案", "方針", "予定", "dự thảo", "đề xuất",
+        ))
+    )
     has_enacted_statute = (
         not has_proposed_bill
         and not has_judgment_negation
@@ -452,7 +459,7 @@ def classify_claim_provenance(
             procedural_status = "final_judgment"
         elif has_indictment:
             procedural_status = "indicted"
-        elif has_complaint or has_allegation:
+        elif has_complaint or has_allegation or has_investigative_review:
             procedural_status = "investigation"
         elif has_enacted_statute:
             procedural_status = "legislative_enacted"

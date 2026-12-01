@@ -2601,15 +2601,22 @@ def run(ctx: RunContext) -> StageArtifact:
                             if market == "KR":
                                 rep_text = _normalize_spoken_korean_numbers(rep_text)
                                 rep_text = _to_kr_honorific(rep_text).rstrip(".")
+                            rep_ver = str(rep_c.get("verification_status") or "").lower()
+                            rep_tier = str(rep_c.get("credibility_tier") or "").lower()
+                            is_unv_rep = rep_ver in ("unverified_secondary", "unverified") or rep_tier == "unconfirmed_claim"
                             ln.claim_ids = [rep_cid]
                             if market == "KR":
-                                ln.text = f"후속 보도에 따르면, {rep_text}."
+                                pfx = "확인되지 않은 초기 보도에 따르면, " if is_unv_rep else "관련 언론 보도에 따르면, "
+                                ln.text = f"{pfx}{rep_text}."
                             elif market == "JA":
-                                ln.text = f"続報によれば、{rep_text}。"
+                                pfx = "未確認の初期報道によると、" if is_unv_rep else "関連報道によれば、"
+                                ln.text = f"{pfx}{rep_text}。"
                             elif market == "VN":
-                                ln.text = f"Các bản tin tiếp theo cho biết {rep_text}."
+                                pfx = "Theo thông tin ban đầu chưa được kiểm chứng, " if is_unv_rep else "Theo các bản tin liên quan, "
+                                ln.text = f"{pfx}{rep_text}."
                             else:
-                                ln.text = f"Subsequent reporting reflected that {rep_text}."
+                                pfx = "Unconfirmed early reporting indicated that " if is_unv_rep else "Published reporting noted that "
+                                ln.text = f"{pfx}{rep_text}."
                         else:
                             ln.claim_ids = [c for c in ln.claim_ids if c not in b1_cids]
 
@@ -3096,7 +3103,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "   - When citing analytical findings or allegations, use softened reported verbs ('넘겼다는 분석입니다', '넘긴 것으로 전해졌습니다'), NEVER definitive past tense ('넘겼습니다').\n"
                         "6. SOURCE SPECIFICITY & CLAIM INTEGRITY (S04 Audit Strict Gate):\n"
                         "   - Name the exact media outlet (source_name) in EVERY press/secondary sentence; NEVER attribute unverified, RSS, or foreign press claims directly to government ministries, regulators, or financial institutions without naming the outlet and marking unverified status ('<매체명>의 확인되지 않은 초기 보도에 따르면' / '미확인 보도인 <매체명>에 따르면').\n"
-                        "   - Preserve each single claim's exact causal polarity, participants, scope, and numeric figure verbatim; NEVER merge two outlets with differing numbers into one sentence, and NEVER invent ungrounded dates, scene-setting phrases, or non-existent draft documents ('초안').\n"
+                        "   - Preserve each single claim's exact causal polarity, participants, scope, and numeric figure verbatim; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위'), preserve event sequence anchors (e.g. '보도 직후' vs event itself), NEVER merge two outlets with differing numbers into one sentence, and NEVER invent ungrounded dates or scene-setting phrases.\n"
                         "   - Every factual line across ALL 5 beats (including B5_aftermath) MUST carry matching claim_ids; ONLY 2-6 word pattern interrupts or one short closing question may omit claim_ids.\n\n"
                     )
                 elif market == "JA":
@@ -3207,7 +3214,11 @@ def run(ctx: RunContext) -> StageArtifact:
                                 text = re.sub(r"\b([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)*)\s+directing\b", r"\1 directed", text)
 
                             # Handle editorial pattern interrupts and narrative transitions cleanly
-                            is_rhetorical_q = text.strip().endswith("?") and not any(ch.isdigit() for ch in text)
+                            txt_s = text.strip()
+                            is_rhetorical_q = (
+                                txt_s.endswith("?")
+                                or bool(re.search(r"(?:있을까요|할까요|될까요|일까요|는가요|인가요)[.?]?$", txt_s))
+                            ) and not any(ch.isdigit() for ch in txt_s)
                             is_bridge = _is_narrative_bridge(text)
                             if _is_editorial_pattern_interrupt(ln, text, market=market) or is_rhetorical_q or is_bridge:
                                 from app.services.story_provenance_engine import strip_attribution_prefix
