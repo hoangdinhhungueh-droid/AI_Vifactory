@@ -1435,6 +1435,8 @@ def expected_qualifier_bucket(
 
     # 6. Judicial court proceedings
     if st == "court":
+        if sp in ("journalist", "reporter") or (ls == "alleged" and ps == "reported_event"):
+            return "alleged"
         if dt == "court_judgment" or ls == "convicted" or ps == "final_judgment":
             return "final_judgment"
         if dt == "indictment" or sp == "prosecutor" or ls == "charged":

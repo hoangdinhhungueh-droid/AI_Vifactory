@@ -10,6 +10,7 @@ from app.services.story_provenance_engine import (
     check_audit_speak_leakage,
     check_narrative_case_balance,
     compute_calibrated_script_score,
+    expected_qualifier_bucket,
     summarize_evidence_provenance,
 )
 from stages.s02_research import _filter_topically_relevant_claims
@@ -160,3 +161,16 @@ def test_story_script_payload_and_s09_text_fallback(tmp_path: Path):
     dumped = sp.model_dump()
     assert dumped["title"] == "Investigative Episode Title"
     assert dumped["preset"] == "papercut_stopmotion"
+
+
+def test_court_journalist_alleged_maps_to_alleged_not_regulator():
+    """Court-URL claims reported by a journalist as alleged/reported_event must NOT become alleged_regulator."""
+    bkt = expected_qualifier_bucket(
+        legal_status="alleged",
+        source_type="court",
+        doc_type="regulatory_notice",
+        speaker="journalist",
+        procedural_status="reported_event",
+        verification_status="verified_primary",
+    )
+    assert bkt == "alleged"
