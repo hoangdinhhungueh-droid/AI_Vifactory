@@ -9,6 +9,7 @@ from app.services.model_gateway import ModelGateway
 from app.services.story_provenance_engine import (
     check_audit_speak_leakage,
     check_narrative_case_balance,
+    check_script_double_hedging,
     compute_calibrated_script_score,
     expected_qualifier_bucket,
     summarize_evidence_provenance,
@@ -195,3 +196,20 @@ def test_upgrade_prefix_blocks_english_and_regulator_names_in_kr_unverified():
         source_name="매일경제",
     )
     assert kr_media == "매일경제의 확인되지 않은 초기 보도에 따르면,"
+
+
+def test_double_hedging_catches_stacked_unverified_prefixes():
+    """Verify check_script_double_hedging rejects stacked unverified prefixes."""
+    bad_ok, bad_issues = check_script_double_hedging(
+        [{"line_id": "B2_L04", "text": "초기 미확인 보도에 따르면, 추가 검증 전 취재 보도에 따르면, 분리됐다고 합니다."}],
+        market="KR",
+    )
+    assert not bad_ok
+    assert bad_issues
+
+    good_ok, good_issues = check_script_double_hedging(
+        [{"line_id": "B2_L04", "text": "초기 미확인 보도에 따르면, 2021년 1월 지주회사 체제로 전환됐습니다."}],
+        market="KR",
+    )
+    assert good_ok
+    assert good_issues == []

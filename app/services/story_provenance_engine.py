@@ -1278,6 +1278,19 @@ def check_script_double_hedging(
         if not pfx:
             continue
 
+        _, pfx2 = strip_attribution_prefix(stripped, market=m)
+        if pfx2 or (
+            m == "KR"
+            and re.match(
+                r"^[^,.!?]{2,35}(?:보도에\s*따르면|보도를\s*보면|에\s*의하면)[,\s]+[^,.!?]{2,35}(?:보도에\s*따르면|보도를\s*보면|에\s*의하면)",
+                txt,
+            )
+        ):
+            issues.append(
+                f"Line {ln_id} has stacked attribution prefixes: '{pfx}'."
+            )
+            continue
+
         if m == "KR":
             if re.search(r"(?:것으로|바가|점이|[다라]고)\s*(?:보도됐습니다|전해졌습니다|알려졌습니다)\.?$", txt):
                 issues.append(

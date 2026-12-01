@@ -3101,6 +3101,11 @@ def run(ctx: RunContext) -> StageArtifact:
                                             fw = clean_txt.split()[0]
                                             if fw.lower() in ("the", "a", "an", "this", "these", "some", "retail", "corporate", "federal", "several", "major"):
                                                 clean_txt = fw.lower() + clean_txt[len(fw):]
+                                    if market == "KR" and bkt == "unverified" and any(
+                                        clean_txt.startswith(lead)
+                                        for lead in ("초기 미확인", "미확인 초기", "추가 검증 전", "공식 확인 전", "검증 전", "확인되지 않은")
+                                    ):
+                                        pfx = ""
                                     ln.text = f"{pfx}{clean_txt}"
                     ln.text = re.sub(r"\.{2,}$", ".", ln.text)
 
@@ -3167,6 +3172,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "   - When citing analytical findings or allegations, use softened reported verbs ('넘겼다는 분석입니다', '넘긴 것으로 전해졌습니다'), NEVER definitive past tense ('넘겼습니다').\n"
                         "6. SOURCE SPECIFICITY & CLAIM INTEGRITY (S04 Audit Strict Gate):\n"
                         "   - Name the exact media outlet (source_name) in EVERY press/secondary sentence; NEVER attribute unverified, RSS, or foreign press claims directly to government ministries, regulators, or financial institutions without naming the outlet and marking unverified status ('<매체명>의 확인되지 않은 초기 보도에 따르면' / '미확인 보도인 <매체명>에 따르면').\n"
+                        "   - For unverified_secondary claims whose dossier mentions a regulator or public registry, NEVER name that regulator/agency in the spoken sentence and NEVER narrate source-verification scaffolding; use ONE concise unverified reporting phrase only.\n"
                         "   - Preserve each single claim's exact causal polarity, participants, scope, and Arabic numeric figures verbatim (e.g. '400명', '8%', '제76조의2', '1,000만 원'); keep full agency titles (e.g. '고용노동부') alongside statutory nouns; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위').\n"
                         "   - NEVER read internal audit caveats or missing-document excuses aloud (STRICTLY FORBIDDEN: '공식 문건은 확보되지 않았습니다', '기사 원문은 확보되지 않았습니다', '자료 제출 요구서나 조사 기록은 확보되지 않았습니다', '집계 피드'). Report allegations cleanly in journalistic register without meta-apologies.\n"
                         "   - Every factual line across ALL 5 beats (including B5_aftermath) MUST carry matching claim_ids; ONLY 2-6 word pattern interrupts or one short closing question may omit claim_ids.\n\n"
@@ -3531,8 +3537,16 @@ def run(ctx: RunContext) -> StageArtifact:
                                     ok_q, q_msg = _match_qual(ln.text, c_dict, market=market, peer_claims=line_peer_dicts)
                                     if not ok_q:
                                         qual_issues.append(f"{ln.line_id}:{cid}:{q_msg}")
+                    from app.services.story_provenance_engine import check_script_double_hedging
                     from stages.s04_critic_script import _detect_repetitive_explainer_filler
                     flat_line_dicts = [{"line_id": ln.line_id, "text": ln.text, "claim_ids": ln.claim_ids} for _, _, lns in cand_beats for ln in lns]
+                    missing_claim_lines = [
+                        ln.line_id
+                        for _, _, lns in cand_beats
+                        for ln in lns
+                        if not ln.claim_ids and not _is_editorial_pattern_interrupt(ln, ln.text, market=market)
+                    ]
+                    double_hedging_ok, double_hedging_issues = check_script_double_hedging(flat_line_dicts, market=market)
                     has_filler = _detect_repetitive_explainer_filler(
                         [{"text": ln.text, "claim_ids": ln.claim_ids} for _, _, lns in cand_beats],
                         topic=topic,
@@ -3567,6 +3581,8 @@ def run(ctx: RunContext) -> StageArtifact:
                         and not has_filler
                         and not has_hollow_line
                         and not has_b1_b5_redundancy
+                        and not missing_claim_lines
+                        and double_hedging_ok
                         and audit_speak_ok
                         and narrative_balance_ok
                         and align_res.get("passed", False)
@@ -3588,6 +3604,9 @@ def run(ctx: RunContext) -> StageArtifact:
                         "align_res": align_res,
                         "has_filler": has_filler,
                         "has_b1_b5_redundancy": has_b1_b5_redundancy,
+                        "missing_claim_lines": missing_claim_lines,
+                        "double_hedging_ok": double_hedging_ok,
+                        "double_hedging_issues": double_hedging_issues,
                         "audit_speak_ok": audit_speak_ok,
                         "audit_speak_issues": audit_speak_issues,
                         "narrative_balance_ok": narrative_balance_ok,
@@ -3632,6 +3651,8 @@ def run(ctx: RunContext) -> StageArtifact:
                     and ent_ok
                     and dur_ok
                     and not eval_res["has_b1_b5_redundancy"]
+                    and not eval_res["missing_claim_lines"]
+                    and eval_res["double_hedging_ok"]
                     and eval_res["audit_speak_ok"]
                     and eval_res["narrative_balance_ok"]
                     and len(qual_issues) <= 2
@@ -3643,6 +3664,10 @@ def run(ctx: RunContext) -> StageArtifact:
                     repair_notes: List[str] = []
                     if eval_res["has_filler"]:
                         repair_notes.append("Repetitive attribution disclaimers or repetitive sentence openings detected. Vary sentence beginnings and qualify assertions naturally in sentence predicates (~한 것으로 보도됐습니다 / ~한 것으로 전해졌습니다).")
+                    if eval_res["missing_claim_lines"]:
+                        repair_notes.append(f"Non-interrupt factual line(s) {eval_res['missing_claim_lines'][:3]} are missing claim_ids; anchor every factual line (including B1_L03) to valid claim_ids from the ledger.")
+                    if not eval_res["double_hedging_ok"]:
+                        repair_notes.append(f"Stacked/consecutive qualifier prefixes detected: {eval_res['double_hedging_issues'][:3]}. Keep ONLY ONE clean attribution prefix per sentence.")
                     if eval_res["has_b1_b5_redundancy"]:
                         repair_notes.append("Do NOT repeat Beat 1 claims in Beat 5. Beat 5 must focus on ongoing reform, systemic consequences, and living warning.")
                     if not eval_res["audit_speak_ok"]:
@@ -3722,6 +3747,8 @@ def run(ctx: RunContext) -> StageArtifact:
                         and eval_r["ent_ok"]
                         and eval_r["dur_ok"]
                         and not eval_r["has_b1_b5_redundancy"]
+                        and not eval_r["missing_claim_lines"]
+                        and eval_r["double_hedging_ok"]
                         and eval_r["audit_speak_ok"]
                         and eval_r["narrative_balance_ok"]
                         and len(eval_r["qual_issues"]) <= 2
