@@ -1350,10 +1350,10 @@ def _render_claim_sentence(
                     raw = f"공식 합의에 따르면, {fact_stripped_h.rstrip('.')} (공식적인 잘못을 인정하지 않고 합의됨)."
                 elif bucket == "unverified" or vs in ("unverified_secondary", "speculative"):
                     unv_aftermath = [
-                        f"공식 확인 전 초기 보도에 따르면, {fact_stripped_h}",
-                        f"검증 전 초기 언론 보도에 따르면, {fact_stripped_h}",
+                        f"공식 미확인 초기 보도에 따르면, {fact_stripped_h}",
+                        f"일부 언론 초기 보도에 따르면, {fact_stripped_h}",
                         f"미확인 초기 보도에 따르면, {fact_stripped_h}",
-                        f"추가 검증 전 취재 보도에 따르면, {fact_stripped_h}",
+                        f"미확인 취재 보도에 따르면, {fact_stripped_h}",
                         f"초기 언론 보도에 따르면, {fact_stripped_h}",
                     ]
                     raw = unv_aftermath[v_idx]
@@ -1379,11 +1379,11 @@ def _render_claim_sentence(
                 raw = f"{fact_stripped_h.rstrip('.')} (공식적인 잘못을 인정하지 않고 합의됨)."
             elif bucket == "unverified" or vs in ("unverified_secondary", "speculative"):
                 unv_leads = [
-                    "공식 확인 전 초기 보도에 따르면, ",
-                    "검증 전 초기 언론 보도를 보면, ",
-                    "추가 검증 전 취재 보도에 따르면, ",
+                    "공식 미확인 초기 보도에 따르면, ",
+                    "일부 언론 초기 보도를 보면, ",
+                    "미확인 초기 언론 보도에 따르면, ",
                     "미확인 초기 보도에 의하면, ",
-                    "공식 확인되지 않은 초기 보도를 보면, ",
+                    "미확인 취재 보도에 따르면, ",
                 ]
                 l_idx = slot_idx % len(unv_leads)
                 if any(p in fact_h for p in ["공식 확인 전", "검증 전", "추가 검증 전", "미확인", "확인 전", "초기 보도", "확인되지 않은"]):

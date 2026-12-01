@@ -1609,11 +1609,11 @@ def route_legal_qualifier(
 
     unverified_variants = {
         "KR": [
-            "확인되지 않은 초기 보도에 따르면,",
+            "공식 미확인 초기 보도에 따르면,",
             "일부 언론 초기 보도를 보면,",
-            "아직 공식 확인되지 않은 보도에 따르면,",
+            "미확인 초기 언론 보도에 따르면,",
             "미확인 초기 보도에 의하면,",
-            "초기 보도에 따르면,",
+            "미확인 취재 보도에 따르면,",
         ],
         "JA": [
             "未確認の初期報道によれば、",
@@ -3203,8 +3203,14 @@ def check_within_script_redundancy(
         return True, []
 
     m = normalize_market_code(market)
+    ledger_cids = {
+        str(c.get("claim_id") if isinstance(c, dict) else getattr(c, "claim_id", "") or "").strip()
+        for c in evidence_ledger
+    }
+    ledger_cids.discard("")
     claim_counts: Dict[str, List[str]] = {}
     body_claim_counts: Dict[str, List[str]] = {}
+    b2_b4_claim_counts: Dict[str, List[str]] = {}
     factual_entries: List[Tuple[str, str, set[str], set[str]]] = []
     factual_total = 0
 
@@ -3224,6 +3230,8 @@ def check_within_script_redundancy(
                     claim_counts.setdefault(cid, []).append(lid)
                     if not bid.startswith("B1"):
                         body_claim_counts.setdefault(cid, []).append(lid)
+                        if not bid.startswith("B5"):
+                            b2_b4_claim_counts.setdefault(cid, []).append(lid)
             if txt and not bid.startswith("B1"):
                 core_t, _ = strip_attribution_prefix(txt, market=m)
                 toks = {t for t in re.findall(r"[a-z0-9가-힣À-ỹ\u3040-\u30ff\u4e00-\u9fff]{2,}", core_t.lower())}
@@ -3233,12 +3241,19 @@ def check_within_script_redundancy(
     if factual_total < 12:
         return True, []
 
+    unused_ledger_count = len(ledger_cids - set(claim_counts.keys())) if ledger_cids else 0
     issues: List[str] = []
     for cid, total_lids in sorted(claim_counts.items()):
         body_lids = body_claim_counts.get(cid, [])
-        if len(body_lids) >= 3 or len(total_lids) >= 4:
+        b2_b4_lids = b2_b4_claim_counts.get(cid, [])
+        if (
+            len(b2_b4_lids) >= 3
+            or len(body_lids) >= 4
+            or len(total_lids) >= 5
+            or (len(body_lids) >= 3 and unused_ledger_count >= 2)
+        ):
             issues.append(
-                f"Claim '{cid}' is over-cited ({len(body_lids)} body / {len(total_lids)} total: {', '.join(total_lids)}); cap at <=2 body citations (<4 total) and cover distinct ledger claims instead."
+                f"Claim '{cid}' is over-cited ({len(b2_b4_lids)} B2-B4 / {len(body_lids)} body / {len(total_lids)} total: {', '.join(total_lids)}); cap at <=2 B2-B4 citations and cover distinct ledger claims instead."
             )
 
     for i in range(len(factual_entries)):

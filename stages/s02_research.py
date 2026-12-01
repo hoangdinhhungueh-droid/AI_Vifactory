@@ -1221,6 +1221,7 @@ def run(ctx: RunContext) -> StageArtifact:
             "검토", "제시", "기준", "기록", "집계", "체택", "증인", "채택",
             "order", "report", "investigation", "allegation", "review", "claim",
         }
+        _kr_particle_suffixes = ("에도", "에서도", "에서는", "으로는", "에는", "부터", "까지", "라며", "했다", "됐다")
         extracted_entities = [antagonist_name] if antagonist_name else []
         for c in ledger:
             if getattr(c, "doc_type", "") == "statute":
@@ -1230,6 +1231,7 @@ def run(ctx: RunContext) -> StageArtifact:
                 if (
                     ent_clean
                     and ent_clean.lower() not in _generic_entity_stop
+                    and not ent_clean.endswith(_kr_particle_suffixes)
                     and not _is_press_outlet("", ent_clean)
                     and ent_clean not in extracted_entities
                     and len(extracted_entities) < 4

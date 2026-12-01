@@ -430,9 +430,23 @@ def test_press_complaint_signal_guard_and_within_script_body_threshold():
     ok_preview, preview_issues = check_within_script_redundancy(beats_ok, ledger, market="EN")
     assert ok_preview and preview_issues == []
 
-    # C001 used 3 times in body -> MUST FAIL
+    # C001 used 3 times in body while C011/C012 unused -> MUST FAIL
     beats_bad = list(beats_ok) + [
         {"beat_id": "B5_mirror", "lines": [{"line_id": "B5_L01", "text": "Mirror policy conclusion line one.", "claim_ids": ["C001"]}]},
     ]
     ok_body3, body3_issues = check_within_script_redundancy(beats_bad, ledger, market="EN")
     assert not ok_body3 and any("C001" in iss for iss in body3_issues)
+
+    # Full 100% ledger coverage (0 unused claims) + C001 cited <=2 in B2-B4 + 1 synthesis in B5 -> MUST PASS
+    beats_full_synth = list(beats_ok) + [
+        {
+            "beat_id": "B5_mirror",
+            "lines": [
+                {"line_id": "B5_L01", "text": "Mirror institutional consequence detail eleven.", "claim_ids": ["C011"]},
+                {"line_id": "B5_L02", "text": "Mirror warning systemic exposure detail twelve.", "claim_ids": ["C012"]},
+                {"line_id": "B5_L03", "text": "Mirror final synthesis referencing opening case.", "claim_ids": ["C001"]},
+            ],
+        },
+    ]
+    ok_full_synth, synth_issues = check_within_script_redundancy(beats_full_synth, ledger, market="EN")
+    assert ok_full_synth and synth_issues == []
