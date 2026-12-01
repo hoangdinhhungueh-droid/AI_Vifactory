@@ -755,7 +755,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "Audit the script against all evaluation gates (provenance verification, "
                         "legal/procedural qualifier specificity, script/institutional purity, causal polarity & claim coverage). "
                         f"NOTE: Deterministic TTS timing already verified duration={measured_dur:.2f}s ({measured_units} {unit_type}) "
-                        f"and deterministic_duration_ok={det_duration_ok}; do NOT invent a word-count mismatch on KR/JA unspaced text.\n"
+                        f"against preset window [{d_min:.0f}s, {d_max:.0f}s] with deterministic_duration_ok={det_duration_ok}; do NOT invent a word-count or 180s-floor mismatch when deterministic_duration_ok=True.\n"
                         "NOTE: Short 2-6 word pattern interrupt lines (e.g. '경고는 무시됐습니다.', 'The warning was ignored.') are dramatic pacing shifts, NOT factual evidentiary claims; do NOT require claim_ids or attribution qualifiers on them.\n"
                         "NOTE: Natural journalistic reported predicates (e.g. '~것으로 보도됐습니다', '~것으로 전해졌습니다') in Asian languages are appropriate attribution markers and do not constitute repetitive disclaimer boilerplate when the main narrative facts are substantively varied.\n"
                         "Output ONLY a single valid JSON block starting with { and ending with }."
@@ -806,19 +806,24 @@ def run(ctx: RunContext) -> StageArtifact:
                     all_lines_dict = {str(ln.get("line_id")): ln for ln in all_lines if isinstance(ln, dict)}
                     from stages.s03_script import _is_editorial_pattern_interrupt
 
+                    raw_llm_viols = [v for v in (parsed_critic.get("violations") or []) if isinstance(v, dict) and v.get("gate")]
                     kept_llm_viols = []
-                    for v in parsed_critic.get("violations", []):
-                        if isinstance(v, dict) and v.get("gate"):
-                            g_name = v.get("gate")
-                            lid = str(v.get("line_id", ""))
-                            if det_duration_ok and g_name == "duration_estimate_in_window":
+                    for v in raw_llm_viols:
+                        g_name = v.get("gate")
+                        lid = str(v.get("line_id", ""))
+                        if det_duration_ok and g_name == "duration_estimate_in_window":
+                            continue
+                        target_ln = all_lines_dict.get(lid)
+                        if target_ln and _is_editorial_pattern_interrupt(target_ln, str(target_ln.get("text", "")), market=market):
+                            if g_name in ("statement_claim_alignment_ok", "legal_language_matches_status", "every_factual_line_has_claim_id", "market_entity_appropriateness", "pattern_interrupt_gap_ok"):
                                 continue
-                            target_ln = all_lines_dict.get(lid)
-                            if target_ln and _is_editorial_pattern_interrupt(target_ln, str(target_ln.get("text", "")), market=market):
-                                if g_name in ("statement_claim_alignment_ok", "legal_language_matches_status", "every_factual_line_has_claim_id", "market_entity_appropriateness", "pattern_interrupt_gap_ok"):
-                                    continue
-                            violations.append(v)
-                            kept_llm_viols.append(v)
+                        violations.append(v)
+                        kept_llm_viols.append(v)
+
+                    # If every violation raised by LLM was filtered as invalid (e.g. det_duration_ok=True or pattern interrupt), do not treat the discarded rejection as active
+                    if raw_llm_viols and not kept_llm_viols and llm_verdict in ("fail", "revise"):
+                        logger.info("[S04_CRITIC] Discarded %d spurious LLM violation(s) overridden by deterministic gates; clearing verdict override.", len(raw_llm_viols))
+                        llm_verdict = "pass"
 
                     kept_llm_gates = {v.get("gate") for v in kept_llm_viols if isinstance(v, dict)}
 
