@@ -1190,6 +1190,19 @@ def run(ctx: RunContext) -> StageArtifact:
                 antagonist_name=antagonist_name,
                 market=market,
             )
+            if len(ledger) > 6:
+                from app.services.story_provenance_engine import is_homepage_only_url, is_primary_official_domain
+                pruned_ledger = [
+                    c for c in ledger
+                    if not (
+                        is_homepage_only_url(str(getattr(c, "source_url", "") or ""))
+                        and is_primary_official_domain(str(getattr(c, "source_url", "") or ""))
+                        and str(getattr(c, "doc_type", "") or "").lower() != "statute"
+                        and str(getattr(c, "verification_status", "") or "").lower() == "unverified_secondary"
+                    )
+                ]
+                if len(pruned_ledger) >= 6:
+                    ledger = pruned_ledger
 
             ledger.sort(
                 key=lambda x: (

@@ -750,6 +750,15 @@ def _is_editorial_pattern_interrupt(ln_dict: Dict[str, Any], text_str: str, mark
         return True
     if re.search(r"\d", t):
         return False
+    lid = str(ln_dict.get("line_id") or "").strip().upper()
+    if lid.startswith("B5_"):
+        _b5_fact_markers = (
+            "조사", "수사", "판결", "공소", "기소", "선고", "고발", "보도됐", "전해졌", "벌금", "과태료",
+            "investigat", "ruling", "indict", "convicted", "sentenced", "fined", "reportedly", "allegedly",
+            "判決", "起訴", "捜査", "報じられ", "phán quyết", "khởi tố", "truy tố",
+        )
+        if len(t) <= 180 and not any(k in t.lower() for k in _b5_fact_markers):
+            return True
     from app.services.story_provenance_engine import strip_attribution_prefix
     t_clean, _ = strip_attribution_prefix(t, market=market)
     t_clean = t_clean.strip()

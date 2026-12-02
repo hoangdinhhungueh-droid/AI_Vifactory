@@ -450,3 +450,22 @@ def test_press_complaint_signal_guard_and_within_script_body_threshold():
     ]
     ok_full_synth, synth_issues = check_within_script_redundancy(beats_full_synth, ledger, market="EN")
     assert ok_full_synth and synth_issues == []
+
+
+def test_b5_closing_reflection_exempt_from_missing_claims_while_blocking_facts():
+    """Non-numeric Beat 5 closing reflections pass as non-factual lines while B5 factual claims or B3 reflections require claim_ids."""
+    from stages.s03_script import _is_editorial_pattern_interrupt
+
+    kr_reflect = "임원과 현장 노동자의 법적 잣대는 과연 같게 작동할까요."
+    en_reflect = "Whether corporate governance rules close that accountability gap remains the core question going forward."
+    assert _is_editorial_pattern_interrupt({"line_id": "B5_L03"}, kr_reflect, market="KR") is True
+    assert _is_editorial_pattern_interrupt({"line_id": "B5_L04"}, en_reflect, market="EN") is True
+
+    # Numeric or factual enforcement claims in B5 must NOT be exempted
+    assert _is_editorial_pattern_interrupt({"line_id": "B5_L03"}, "2023년 대법원에서 벌금 판결이 확정됐습니다.", market="KR") is False
+    assert _is_editorial_pattern_interrupt({"line_id": "B5_L03"}, "대법원에서 벌금 판결이 확정됐다고 전해졌습니다.", market="KR") is False
+    assert _is_editorial_pattern_interrupt({"line_id": "B5_L03"}, "Executives were fined under the enforcement ruling.", market="EN") is False
+
+    # Same long reflective line in B3 body without claim_ids must NOT be exempted
+    kr_body_long = "경영진의 의사결정 구조와 계열사 간 고용 관계가 실제로 어떻게 작동했는지 확인이 필요합니다."
+    assert _is_editorial_pattern_interrupt({"line_id": "B3_L03"}, kr_body_long, market="KR") is False
