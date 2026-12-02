@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 from collections import Counter
@@ -848,31 +849,42 @@ def run(ctx: RunContext) -> StageArtifact:
                         "NOTE: Penalize dry statutory-textbook lectures (>35% law articles) or internal missing-document disclaimers spoken aloud, and verify tangible visualizable scenes for Beats 2-5.\n"
                         "Output ONLY a single valid JSON block starting with { and ending with }."
                     )
+                    llm_cfg_s04 = getattr(ctx.config, "llm", None)
+                    s04_model = (os.getenv("S04_CRITIC_MODEL") or getattr(llm_cfg_s04, "s04_critic_model", None) or "gpt-6.2-astra").strip()
+                    raw_s04_fb = os.getenv("S04_CRITIC_FALLBACK")
+                    if raw_s04_fb is not None:
+                        s04_fallback = None if raw_s04_fb.strip().lower() in ("", "none", "null") else raw_s04_fb.strip()
+                    else:
+                        s04_fallback = getattr(llm_cfg_s04, "s04_critic_fallback", "gpt-6-astra")
+                    s04_timeout = float(os.getenv("S04_TIMEOUT_SEC") or getattr(llm_cfg_s04, "s04_timeout_sec", None) or 180.0)
                     raw_resp = gateway.call_llm(
                         prompt=user_prompt,
-                        model="gpt-6.1-sol",
+                        model=s04_model,
                         system_prompt=system_prompt,
                         max_tokens=5000,
                         temperature=0.2,
-                        timeout=120.0,
-                        fallback="claude-sonnet-5-5",
+                        timeout=s04_timeout,
+                        fallback=s04_fallback,
                     )
                     try:
                         parsed_critic = parse_llm_json(raw_resp)
                     except ValueError as _parse_err1:
-                        logger.warning(f"[S04_CRITIC] Primary LLM JSON parse failed ({_parse_err1}); retrying with claude-sonnet-5-5.")
+                        retry_s04_model = s04_fallback or s04_model
+                        logger.warning(f"[S04_CRITIC] Primary LLM JSON parse failed ({_parse_err1}); retrying with {retry_s04_model}.")
                         parsed_critic = {}
                     if isinstance(parsed_critic, list):
                         parsed_critic = parsed_critic[0] if parsed_critic and isinstance(parsed_critic[0], dict) else {}
                     if not isinstance(parsed_critic, dict) or "verdict" not in parsed_critic:
+                        retry_s04_model = s04_fallback or s04_model
+                        retry_s04_fb = s04_model if s04_fallback else None
                         raw_resp_retry = gateway.call_llm(
                             prompt=user_prompt,
-                            model="claude-sonnet-5-5",
+                            model=retry_s04_model,
                             system_prompt=system_prompt,
                             max_tokens=5000,
                             temperature=0.1,
-                            timeout=120.0,
-                            fallback="gpt-6.1-sol",
+                            timeout=s04_timeout,
+                            fallback=retry_s04_fb,
                         )
                         parsed_critic = parse_llm_json(raw_resp_retry)
                         if isinstance(parsed_critic, list):

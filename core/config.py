@@ -52,6 +52,16 @@ class RenderConfig(BaseModel):
     bgm_volume: float = 0.15
 
 
+class LLMConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    s03_script_model: str = "claude-opus-5-5"
+    s03_strict_no_fallback: bool = True
+    s03_timeout_sec: float = 240.0
+    s04_critic_model: str = "gpt-6.2-astra"
+    s04_critic_fallback: Optional[str] = "gpt-6-astra"
+    s04_timeout_sec: float = 180.0
+
+
 class PipelineConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -61,6 +71,7 @@ class PipelineConfig(BaseModel):
     video_generation: VideoGenConfig
     voice: VoiceConfig
     render: RenderConfig
+    llm: LLMConfig = Field(default_factory=LLMConfig)
 
 
 class RunContext(BaseModel):

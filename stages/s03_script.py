@@ -12,13 +12,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core.config import RunContext
 from core.contracts.stages import Provenance, Scene, StageArtifact, StageID
-from core.gates import emit_artifact, require_input
+from core.gates import GateError, emit_artifact, require_input
 from tools.codemap.runtime import pipeline_stage
 
 logger = logging.getLogger(__name__)
@@ -3202,6 +3203,22 @@ def run(ctx: RunContext) -> StageArtifact:
             return cand_beats
 
         raw_beats: List[Tuple[str, float, List[Any]]] = []
+        llm_cfg = getattr(ctx.config, "llm", None)
+        s03_model = (os.getenv("S03_SCRIPT_MODEL") or getattr(llm_cfg, "s03_script_model", None) or "claude-opus-5-5").strip()
+        raw_strict_env = os.getenv("S03_STRICT_NO_FALLBACK")
+        if raw_strict_env is not None and raw_strict_env.strip() != "":
+            s03_strict_no_fallback = raw_strict_env.strip().lower() in ("1", "true", "yes")
+        else:
+            s03_strict_no_fallback = bool(getattr(llm_cfg, "s03_strict_no_fallback", True))
+        s03_timeout = float(os.getenv("S03_TIMEOUT_SEC") or getattr(llm_cfg, "s03_timeout_sec", None) or 240.0)
+
+        if not ctx.dry_run and not system_prompt and s03_strict_no_fallback:
+            raise GateError(
+                stage=STAGE,
+                message=f"Strict S03 model '{s03_model}' aborted: system_prompt missing and deterministic fallback is disabled.",
+                details={"model": s03_model},
+            )
+
         if not ctx.dry_run and system_prompt:
             try:
                 from app.services.model_gateway import get_global_gateway
@@ -3748,12 +3765,12 @@ def run(ctx: RunContext) -> StageArtifact:
 
                 raw_response = gateway.call_llm(
                     prompt=user_prompt,
-                    model="gpt-6.1-sol",
+                    model=s03_model,
                     system_prompt=system_prompt,
                     max_tokens=7500,
                     temperature=0.3,
-                    timeout=120.0,
-                    fallback="claude-sonnet-5-5",
+                    timeout=s03_timeout,
+                    fallback=None if s03_strict_no_fallback else "claude-sonnet-5-5",
                 )
                 try:
                     llm_beats = _parse_and_build_llm_beats(raw_response)
@@ -3879,15 +3896,15 @@ def run(ctx: RunContext) -> StageArtifact:
                         + "\n- ".join(repair_notes)
                         + "\nReturn ONLY corrected valid JSON starting with { and ending with }."
                     )
-                    retry_model = "gpt-6.1-sol"
-                    retry_fallback = "claude-v4.1-flash"
+                    retry_model = s03_model
+                    retry_fallback = None if s03_strict_no_fallback else "claude-v4.1-flash"
                     raw_retry = gateway.call_llm(
                         prompt=repair_prompt,
                         model=retry_model,
                         system_prompt=system_prompt,
                         max_tokens=7500,
                         temperature=0.35 if (not units_ok or not dur_ok) else 0.2,
-                        timeout=120.0,
+                        timeout=s03_timeout,
                         fallback=retry_fallback,
                     )
                     try:
@@ -3939,7 +3956,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     _ct = _d["cand_timing"]
                     logger.warning(
                         f"[S03_SCRIPT] LLM output rejected by S03 quality pre-check after retry "
-                        f"(beats={_b_len}, dur={_d['cand_dur']:.1f}s, units={_ct['spoken_units']}[{u_min}-{u_max}], "
+                        f"(model={s03_model}, beats={_b_len}, dur={_d['cand_dur']:.1f}s, units={_ct['spoken_units']}[{u_min}-{u_max}], "
                         f"b1_dur={_d['b1_dur']:.1f}s, dur_ok={_d['dur_ok']}, units_ok={_d['units_ok']}, b1_ok={_d['b1_ok']}, "
                         f"lang_ok={_d['lang_ok']}:{_d['lang_issues']}, ent_ok={_d['ent_ok']}:{_d['ent_issues']}, "
                         f"qual={_d['qual_issues'][:2]}, cov_ok={_d['align_res'].get('coverage_ok')}, "
@@ -3949,9 +3966,32 @@ def run(ctx: RunContext) -> StageArtifact:
                         f"audit_speak_ok={_d['audit_speak_ok']}, double_hedging_ok={_d['double_hedging_ok']}, "
                         f"narrative_balance_ok={_d['narrative_balance_ok']}, missing_claim_lines={_d['missing_claim_lines']}, "
                         f"has_b1_b5_redundancy={_d['has_b1_b5_redundancy']}, has_filler={_d['has_filler']}, "
-                        f"has_hollow_line={_d.get('has_hollow_line')}). Falling back to provenance-grounded builder."
+                        f"has_hollow_line={_d.get('has_hollow_line')})."
                     )
+                    if s03_strict_no_fallback:
+                        raise GateError(
+                            stage=STAGE,
+                            message=f"Strict S03 model '{s03_model}' output rejected by S03 quality pre-check after retry; deterministic fallback is disabled.",
+                            details={
+                                "model": s03_model,
+                                "dur": _d["cand_dur"],
+                                "units": _ct["spoken_units"],
+                                "watchability_ok": _d.get("watchability_ok"),
+                                "missing_claim_lines": _d["missing_claim_lines"],
+                                "within_red_ok": _d["within_red_ok"],
+                                "has_b1_b5_redundancy": _d["has_b1_b5_redundancy"],
+                            },
+                        )
+            except GateError:
+                raise
             except Exception as _llm_err:
+                if s03_strict_no_fallback:
+                    logger.error(f"[S03_SCRIPT] Strict S03 model '{s03_model}' failed with no fallback permitted: {_llm_err}")
+                    raise GateError(
+                        stage=STAGE,
+                        message=f"Strict S03 model '{s03_model}' failed with no fallback permitted: {_llm_err}",
+                        details={"model": s03_model},
+                    ) from _llm_err
                 logger.warning(f"[S03_SCRIPT] LLM call/parsing failed: {_llm_err}. Falling back to provenance-grounded builder.")
                 raw_beats = []
             finally:
@@ -3959,6 +3999,15 @@ def run(ctx: RunContext) -> StageArtifact:
                     llm_telemetry = gateway.end_stage_telemetry()
                 except Exception as _tel_err:
                     logger.debug(f"[S03_SCRIPT] Telemetry finalization notice: {_tel_err}")
+
+            if s03_strict_no_fallback:
+                tel_models = [m.strip() for m in str(llm_telemetry.get("model_name") or "").split(",") if m.strip()]
+                if not tel_models or any(m != s03_model for m in tel_models):
+                    raise GateError(
+                        stage=STAGE,
+                        message=f"Strict S03 provenance mismatch: expected '{s03_model}', observed '{llm_telemetry.get('model_name')}'",
+                        details={"expected_model": s03_model, "observed_model": llm_telemetry.get("model_name")},
+                    )
 
         if not raw_beats:
             raw_beats = _build_grounded_story_beats(

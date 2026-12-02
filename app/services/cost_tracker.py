@@ -39,6 +39,7 @@ class CostTracker:
     # - Các fallback khác (gpt-5-sol, claude-sonnet-5, claude-3.5-sonnet, kimi-k3, default) = 1.600 VND / 1M tokens (1.6 VND / 1k tokens)
     RATES_PER_1M = {
         "gpt-6.1-sol": 800.0,
+        "gpt-6.2-astra": 2000.0,
         "gpt-6-astra": 2000.0,
         "claude-opus-5-5": 2000.0,
         "claude-opus-5": 2000.0,
@@ -48,6 +49,7 @@ class CostTracker:
         "claude-3.5-sonnet": 1600.0,
         "claude-3-opus": 2000.0,
         "kimi-k3": 1600.0,
+        "grok-4.7": 1600.0,
         "claude-v4.1-flash": 400.0,
         "claude-6-luna": 400.0,
         "claude-haiku-4.5": 1600.0,
@@ -58,6 +60,7 @@ class CostTracker:
     RATES = {
         # LLM models (VND per 1k tokens)
         "gpt-6.1-sol": 0.8,            # 800 VND / 1M tokens
+        "gpt-6.2-astra": 2.0,          # 2.000 VND / 1M tokens
         "gpt-6-astra": 2.0,            # 2.000 VND / 1M tokens
         "claude-opus-5-5": 2.0,        # 2.000 VND / 1M tokens
         "claude-opus-5": 2.0,          # 2.000 VND / 1M tokens
@@ -66,7 +69,8 @@ class CostTracker:
         "claude-sonnet-5-5": 1.6,      # 1.600 VND / 1M tokens
         "claude-3.5-sonnet": 1.6,      # 1.600 VND / 1M tokens
         "claude-3-opus": 2.0,          # 2.000 VND / 1M tokens
-        "kimi-k3": 1.6,                # 1.600 VND / 1M tokens
+        "kimi-k3": 1600.0 / 1000.0,    # 1.600 VND / 1M tokens
+        "grok-4.7": 1.6,               # 1.600 VND / 1M tokens
         "claude-v4.1-flash": 0.4,      # 400 VND / 1M tokens (Boss 24/7 Drone)
         "claude-6-luna": 0.4,          # 400 VND / 1M tokens (Boss 24/7 Drone)
         "claude-haiku-4.5": 1.6,       # 1.600 VND / 1M tokens (Vision audit fallback)

@@ -586,3 +586,32 @@ def test_hook_watchability_and_retention_gate():
     assert good_sum["watchability_score"] >= 9.0
     assert good_sum["b5_has_sub_or_series_close"] is True
     assert good_sum["title_weak_ending"] is False
+
+
+def test_prod_llm_profile_and_frontier_gateway_registry():
+    """Verify strict Opus 5.5 S03 + gpt-6.2-astra S04 config and gateway registrations."""
+    from core.config import load_profile
+    from app.services.model_gateway import ModelGateway
+    from app.services.cost_tracker import CostTracker
+
+    prod_cfg = load_profile("prod")
+    assert prod_cfg.llm.s03_script_model == "claude-opus-5-5"
+    assert prod_cfg.llm.s03_strict_no_fallback is True
+    assert prod_cfg.llm.s03_timeout_sec == 240.0
+    assert prod_cfg.llm.s04_critic_model == "gpt-6.2-astra"
+    assert prod_cfg.llm.s04_critic_fallback == "gpt-6-astra"
+    assert prod_cfg.llm.s04_timeout_sec == 180.0
+
+    min_cfg = load_profile("e2e_min")
+    assert min_cfg.llm.s03_script_model == "claude-opus-5-5"
+    assert min_cfg.llm.s04_critic_model == "gpt-6.2-astra"
+
+    gw = ModelGateway(cost_tracker=CostTracker(db_path="artifacts_test_noop_cost.json"))
+    for model_id, expected_ctx in (
+        ("claude-opus-5-5", 200000),
+        ("gpt-6.2-astra", 128000),
+        ("gpt-6-astra", 128000),
+        ("grok-4.7", 128000),
+    ):
+        assert gw.get_context_window(model_id) == expected_ctx
+        assert gw.get_model_token_rate(model_id) > 0.0
