@@ -26,6 +26,21 @@ logger = logging.getLogger(__name__)
 STAGE: StageID = StageID.S3_SCRIPT
 
 
+def _b1_b5_containment(text_a: str, text_b: str) -> float:
+    """Compute S04-aligned token containment ratio after stripping attribution prefixes."""
+    from app.services.story_provenance_engine import strip_attribution_prefix
+
+    def _core_tokens(raw_text: str) -> Set[str]:
+        core = strip_attribution_prefix(str(raw_text or "")).strip()
+        return set(re.findall(r"[가-힣a-z0-9À-ỹ\u3040-\u30ff\u4e00-\u9fff]{2,}", core.lower()))
+
+    w_a = _core_tokens(text_a)
+    w_b = _core_tokens(text_b)
+    if len(w_a) < 4 or len(w_b) < 4:
+        return 0.0
+    return len(w_a & w_b) / min(len(w_a), len(w_b))
+
+
 def _get_market_legal_qualifiers(market: str) -> dict:
     """Return legal qualifier dictionaries backed by canonical story_provenance_engine."""
     from app.services.story_provenance_engine import (
@@ -2665,12 +2680,15 @@ def run(ctx: RunContext) -> StageArtifact:
 
             # 5. Eliminate B1-B5 claim redundancy cleanly by swapping B1 duplicate lines in B5 with unused aftermath claims
             if cand_beats and len(cand_beats) >= 5:
-                b1_cids = {cid for ln in cand_beats[0][2] for cid in (ln.claim_ids or [])}
+                b1_lines = cand_beats[0][2]
+                b1_cids = {cid for ln in b1_lines for cid in (ln.claim_ids or [])}
                 used_in_early = {cid for b_idx in range(4) for ln in cand_beats[b_idx][2] for cid in (ln.claim_ids or [])}
                 avail_aftermath = [c for c in evidence_raw if c.get("claim_id") not in used_in_early]
                 af_idx = 0
+                kept_b5_lines = []
                 for ln in cand_beats[-1][2]:
-                    if ln.claim_ids and any(c in b1_cids for c in ln.claim_ids):
+                    ln_cids = list(ln.claim_ids or [])
+                    if ln_cids and any(c in b1_cids for c in ln_cids):
                         if af_idx < len(avail_aftermath):
                             rep_c = avail_aftermath[af_idx]
                             af_idx += 1
@@ -2695,8 +2713,27 @@ def run(ctx: RunContext) -> StageArtifact:
                             else:
                                 pfx = "Unconfirmed early reporting indicated that " if is_unv_rep else "Published reporting noted that "
                                 ln.text = f"{pfx}{rep_text}."
+                            kept_b5_lines.append(ln)
                         else:
-                            ln.claim_ids = [c for c in ln.claim_ids if c not in b1_cids]
+                            non_b1_cids = [c for c in ln_cids if c not in b1_cids]
+                            if non_b1_cids:
+                                ln.claim_ids = non_b1_cids
+                                kept_b5_lines.append(ln)
+                            else:
+                                shared_set = set(ln_cids) & b1_cids
+                                max_containment = max(
+                                    (
+                                        _b1_b5_containment(b1_ln.text, ln.text)
+                                        for b1_ln in b1_lines
+                                        if set(b1_ln.claim_ids or []) & shared_set
+                                    ),
+                                    default=0.0,
+                                )
+                                if max_containment < 0.50:
+                                    kept_b5_lines.append(ln)
+                    else:
+                        kept_b5_lines.append(ln)
+                cand_beats[-1] = (cand_beats[-1][0], cand_beats[-1][1], kept_b5_lines)
 
                 # Dedup duplicate claims within B5 itself without duplicating living warning text
                 seen_b5_cids = set()
@@ -3648,10 +3685,14 @@ def run(ctx: RunContext) -> StageArtifact:
                     b1_ok = bool(cand_beats and len(cand_beats[0][2]) >= 3 and b1_dur_ok and not align_res.get("beat1_unverified_elevation"))
                     units_ok = (cand_units >= int(u_min * 0.95) and cand_units <= u_max) if u_min else (cand_units <= u_max)
                     dur_ok = (d_min <= cand_dur <= d_max) and units_ok
-                    b1_cids = {cid for ln in (cand_beats[0][2] if cand_beats else []) for cid in (ln.claim_ids or [])}
-                    b5_cids = {cid for ln in (cand_beats[-1][2] if cand_beats else []) for cid in (ln.claim_ids or [])}
-                    shared_b1_b5 = b1_cids & b5_cids
-                    has_b1_b5_redundancy = bool(shared_b1_b5) and len(evidence_raw) >= 8
+                    b1_lines_eval = cand_beats[0][2] if cand_beats and len(cand_beats) >= 5 else []
+                    b5_lines_eval = cand_beats[-1][2] if cand_beats and len(cand_beats) >= 5 else []
+                    has_b1_b5_redundancy = len(evidence_raw) >= 8 and any(
+                        bool(set(b1_ln.claim_ids or []) & set(b5_ln.claim_ids or []))
+                        and _b1_b5_containment(b1_ln.text, b5_ln.text) >= 0.50
+                        for b1_ln in b1_lines_eval
+                        for b5_ln in b5_lines_eval
+                    )
                     passed = (
                         len(cand_beats) == 5
                         and b1_ok
