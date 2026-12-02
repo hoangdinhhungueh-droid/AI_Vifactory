@@ -2519,6 +2519,8 @@ def run(ctx: RunContext) -> StageArtifact:
                 d_min = float(getattr(dw, "min", 180.0) or 180.0)
                 d_max = float(getattr(dw, "max", 300.0) or 300.0)
                 target_run_s = float(getattr(dw, "target", 220.0) or 220.0)
+        if not getattr(ctx, "pilot", False) and (getattr(ctx, "max_duration", None) or 999) >= 180:
+            d_min = max(180.0, d_min)
         prov_summary_s2 = summarize_evidence_provenance(evidence_raw)
         ver_prim_ratio = float(prov_summary_s2.get("primary_only_ratio", 0.0))
         target_run_s = compute_ledger_adaptive_duration_target(
@@ -3417,11 +3419,9 @@ def run(ctx: RunContext) -> StageArtifact:
                                         c_ids.append(cand_cid)
                                         break
 
-                            # Fallback 2: If still empty, check whether it is a short dramatic pattern interrupt or narrative bridge
+                            # Fallback 2: If still empty, check whether it passes _is_editorial_pattern_interrupt
                             if not c_ids:
-                                words = text.split()
-                                has_digits = any(ch.isdigit() for ch in text)
-                                if (len(words) <= 12 and not has_digits) or _is_narrative_bridge(text):
+                                if _is_editorial_pattern_interrupt({"line_id": ln.get("line_id", f"{b_id}_L{l_idx:02d}"), "visual_hook": "pattern_interrupt"}, text, market=market):
                                     v_hook = "pattern_interrupt"
                                 else:
                                     # Fallback 3: Substantive/factual line without claim_id -> assign contextual beat claim
@@ -3644,7 +3644,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         )
                         for _, _, lns in cand_beats for ln in lns
                     )
-                    b1_dur_ok = b1_dur <= 24.5
+                    b1_dur_ok = b1_dur <= 25.0
                     b1_ok = bool(cand_beats and len(cand_beats[0][2]) >= 3 and b1_dur_ok and not align_res.get("beat1_unverified_elevation"))
                     units_ok = (cand_units >= int(u_min * 0.95) and cand_units <= u_max) if u_min else (cand_units <= u_max)
                     dur_ok = (d_min <= cand_dur <= d_max) and units_ok
