@@ -520,6 +520,10 @@ class ModelGateway:
                         f"[GATEWAY] Model '{model}' hit finish_reason='length' "
                         f"(content_len={len(result)}, reasoning_len={len(''.join(full_reasoning))}, max_tokens={max_tokens})."
                     )
+                    if not result.strip():
+                        raise ModelGatewayError(
+                            f"Model '{model}' exhausted max_tokens={max_tokens} in reasoning with empty content (finish_reason='length')"
+                        )
                 if not result.strip() and full_reasoning:
                     result = "".join(full_reasoning)
                 if not result.strip():

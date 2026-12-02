@@ -598,7 +598,7 @@ def test_prod_llm_profile_and_frontier_gateway_registry():
     assert prod_cfg.llm.s03_script_model == "claude-opus-5-5"
     assert prod_cfg.llm.s03_strict_no_fallback is True
     assert prod_cfg.llm.s03_timeout_sec == 240.0
-    assert prod_cfg.llm.s03_max_tokens == 16000
+    assert prod_cfg.llm.s03_max_tokens == 24000
     assert prod_cfg.llm.s04_critic_model == "gpt-6.2-astra"
     assert prod_cfg.llm.s04_critic_fallback == "gpt-6-astra"
     assert prod_cfg.llm.s04_timeout_sec == 180.0
@@ -617,3 +617,19 @@ def test_prod_llm_profile_and_frontier_gateway_registry():
     ):
         assert gw.get_context_window(model_id) == expected_ctx
         assert gw.get_model_token_rate(model_id) > 0.0
+
+    from stages.s03_script import _b1_b5_containment
+
+    kr_echo = _b1_b5_containment(
+        "직원 약 400명, 이해욱 디엘그룹 회장의 심야 소집이 보도됐습니다.",
+        "관련 언론 보도에 따르면, 직원 약 400명 이해욱 디엘그룹 회장의 심야 소집이 보도됐습니다.",
+        market="KR",
+    )
+    assert kr_echo >= 0.50
+
+    en_synth = _b1_b5_containment(
+        "About 400 employees were summoned past midnight by Chairman Lee Hae-wook.",
+        "According to regulatory filings, corporate attendance logs determine whether unpaid overtime becomes a systemic labor violation.",
+        market="EN",
+    )
+    assert en_synth < 0.50

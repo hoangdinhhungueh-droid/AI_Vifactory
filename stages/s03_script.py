@@ -27,13 +27,13 @@ logger = logging.getLogger(__name__)
 STAGE: StageID = StageID.S3_SCRIPT
 
 
-def _b1_b5_containment(text_a: str, text_b: str) -> float:
+def _b1_b5_containment(text_a: str, text_b: str, market: str = "EN") -> float:
     """Compute S04-aligned token containment ratio after stripping attribution prefixes."""
     from app.services.story_provenance_engine import strip_attribution_prefix
 
     def _core_tokens(raw_text: str) -> Set[str]:
-        core = strip_attribution_prefix(str(raw_text or "")).strip()
-        return set(re.findall(r"[가-힣a-z0-9À-ỹ\u3040-\u30ff\u4e00-\u9fff]{2,}", core.lower()))
+        core, _ = strip_attribution_prefix(str(raw_text or ""), market=market)
+        return set(re.findall(r"[가-힣a-z0-9À-ỹ\u3040-\u30ff\u4e00-\u9fff]{2,}", core.strip().lower()))
 
     w_a = _core_tokens(text_a)
     w_b = _core_tokens(text_b)
@@ -2724,7 +2724,7 @@ def run(ctx: RunContext) -> StageArtifact:
                                 shared_set = set(ln_cids) & b1_cids
                                 max_containment = max(
                                     (
-                                        _b1_b5_containment(b1_ln.text, ln.text)
+                                        _b1_b5_containment(b1_ln.text, ln.text, market=market)
                                         for b1_ln in b1_lines
                                         if set(b1_ln.claim_ids or []) & shared_set
                                     ),
@@ -3211,7 +3211,7 @@ def run(ctx: RunContext) -> StageArtifact:
         else:
             s03_strict_no_fallback = bool(getattr(llm_cfg, "s03_strict_no_fallback", True))
         s03_timeout = float(os.getenv("S03_TIMEOUT_SEC") or getattr(llm_cfg, "s03_timeout_sec", None) or 240.0)
-        s03_max_tokens_cfg = int(os.getenv("S03_MAX_TOKENS") or getattr(llm_cfg, "s03_max_tokens", None) or 16000)
+        s03_max_tokens_cfg = int(os.getenv("S03_MAX_TOKENS") or getattr(llm_cfg, "s03_max_tokens", None) or 24000)
 
         if not ctx.dry_run and not system_prompt and s03_strict_no_fallback:
             raise GateError(
@@ -3708,7 +3708,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     b5_lines_eval = cand_beats[-1][2] if cand_beats and len(cand_beats) >= 5 else []
                     has_b1_b5_redundancy = len(evidence_raw) >= 8 and any(
                         bool(set(b1_ln.claim_ids or []) & set(b5_ln.claim_ids or []))
-                        and _b1_b5_containment(b1_ln.text, b5_ln.text) >= 0.50
+                        and _b1_b5_containment(b1_ln.text, b5_ln.text, market=market) >= 0.50
                         for b1_ln in b1_lines_eval
                         for b5_ln in b5_lines_eval
                     )
