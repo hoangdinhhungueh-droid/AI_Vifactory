@@ -671,7 +671,10 @@ def run(ctx: RunContext) -> StageArtifact:
             )
             if not has_b5_living_warning:
                 has_b5_living_warning = any(
-                    any(warn in str(ln.get("text", "")) for warn in ("빈틈", "경고", "남겨진", "歪み", "hổng", "loophole", "warning"))
+                    any(
+                        warn in str(ln.get("text", "")).lower()
+                        for warn in ("빈틈", "경고", "남겨진", "구독", "추적", "歪み", "hổng", "loophole", "warning", "subscribe", "follow", "登録", "đăng ký", "theo dõi")
+                    )
                     for ln in b5_lines
                 )
             if not has_b5_living_warning and len(b5_lines) >= 3:
@@ -773,6 +776,21 @@ def run(ctx: RunContext) -> StageArtifact:
                     "detail": issue,
                 })
 
+        from app.services.story_provenance_engine import check_hook_watchability_and_retention
+        watchability_ok, watchability_issues, watchability_summary = check_hook_watchability_and_retention(
+            beats,
+            evidence_list,
+            title=str(s3_art.payload.get("title") or ""),
+            market=market,
+        )
+        if not watchability_ok:
+            for w_issue in watchability_issues:
+                violations.append({
+                    "line_id": "B1" if "Beat 1" in w_issue else ("B5" if "Beat 5" in w_issue else None),
+                    "gate": "watchability_hook_gate",
+                    "detail": w_issue,
+                })
+
         # ------------------------------------------------------------------
         # Active LLM Critic Evaluation via model_gateway (Live Runs Only)
         # ------------------------------------------------------------------
@@ -795,6 +813,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "market": market,
                         "preset": preset_raw,
                         "topic": topic,
+                        "title": str(s3_art.payload.get("title") or ""),
                         "measured_spoken_units": measured_units,
                         "measured_unit_type": unit_type,
                         "deterministic_unit_bounds": [u_min, u_max],
@@ -804,6 +823,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "deterministic_duration_ok": det_duration_ok,
                         "deterministic_hook_ok": det_hook_ok,
                         "narrative_balance_summary": narrative_balance_summary,
+                        "watchability_summary": watchability_summary,
                         "statement_claim_audit": claim_audit,
                         "beats": beats,
                     }
@@ -814,13 +834,14 @@ def run(ctx: RunContext) -> StageArtifact:
                         f"Preset Style: {preset_raw}\n"
                         f"Script Under Audit:\n{json.dumps(script_summary, indent=2, ensure_ascii=False)}\n\n"
                         f"Evidence Ledger:\n{json.dumps(evidence_list, indent=2, ensure_ascii=False)}\n\n"
-                        "Audit the script against all 14 evaluation gates (provenance verification, "
+                        "Audit the script against all 15 evaluation gates (provenance verification, "
                         "legal/procedural qualifier specificity, script/institutional purity, causal polarity & claim coverage, "
-                        "anti_audit_speak_gate, anti_stage_direction_gate, spoken_redundancy_gate, and narrative_case_balance_gate). "
+                        "anti_audit_speak_gate, anti_stage_direction_gate, spoken_redundancy_gate, narrative_case_balance_gate, and watchability_hook_gate). "
                         f"NOTE: Deterministic TTS timing already verified duration={measured_dur:.2f}s ({measured_units} {unit_type}) "
                         f"against preset window [{d_min:.0f}s, {d_max:.0f}s] with deterministic_duration_ok={det_duration_ok}; do NOT invent a word-count or 180s-floor mismatch when deterministic_duration_ok=True.\n"
                         f"NOTE: deterministic_hook_ok={det_hook_ok} has already verified Beat 1 speech duration against the <= 25s cap; do NOT fail hook_within_20s demanding downstream S09 TTS measurement when deterministic_hook_ok=True.\n"
                         "NOTE: Audit whether the spoken script faithfully matches each cited ledger entry's source_name, verification_status, legal_status, and claim; do NOT fail the script merely because an upstream S02 ledger URL is an RSS/aggregator link when the script properly names the outlet and qualifies the status.\n"
+                        "NOTE: Concise stakes-first B1_hook lines (0-20s) without leading media-outlet names (keeping clean reported qualifiers like '보도에 따르면' / '전해졌습니다') and a non-factual Beat 5 subscribe/series closing line (claim_ids: []) are REQUIRED by watchability_hook_gate; do NOT penalize them under legal_language_matches_status or every_factual_line_has_claim_id.\n"
                         "NOTE: Standard preliminary unverified qualifiers (e.g. '초기/미확인 보도', 'preliminary/initial unverified reports', '未確認の初期報道', 'thông tin ban đầu chưa kiểm chứng') mark unconfirmed evidentiary status rather than chronological 'first-ever' claims; do NOT reject them as chronological errors.\n"
                         "NOTE: Short 2-6 word pattern interrupt lines (e.g. '경고는 무시됐습니다.', 'The warning was ignored.') are dramatic pacing shifts, NOT factual evidentiary claims; do NOT require claim_ids or attribution qualifiers on them.\n"
                         "NOTE: Natural journalistic reported predicates (e.g. '~것으로 보도됐습니다', '~것으로 전해졌습니다') in Asian languages are appropriate attribution markers and do not constitute repetitive disclaimer boilerplate when the main narrative facts are substantively varied.\n"
@@ -960,6 +981,7 @@ def run(ctx: RunContext) -> StageArtifact:
             and audit_speak_ok
             and stage_dir_ok
             and narrative_balance_ok
+            and watchability_ok
             and bool(claim_audit["passed"])
         )
 
@@ -981,6 +1003,7 @@ def run(ctx: RunContext) -> StageArtifact:
             "anti_audit_speak_gate": audit_speak_ok,
             "anti_stage_direction_gate": stage_dir_ok,
             "narrative_case_balance_gate": narrative_balance_ok,
+            "watchability_hook_gate": watchability_ok,
         }
 
         calibrated = compute_calibrated_script_score(
@@ -1037,6 +1060,7 @@ def run(ctx: RunContext) -> StageArtifact:
         payload["statement_claim_audit"] = claim_audit
         payload["evidence_provenance_summary"] = summarize_evidence_provenance(evidence_list)
         payload["narrative_balance_summary"] = narrative_balance_summary
+        payload["watchability_summary"] = watchability_summary
         payload["llm_feedback"] = llm_feedback
 
         bd = calibrated["breakdown"]
@@ -1105,6 +1129,19 @@ def run(ctx: RunContext) -> StageArtifact:
                 if (narrative_balance_ok and audit_speak_ok and stage_dir_ok and spoken_redundancy_ok)
                 else (narrative_balance_issues + audit_speak_issues + stage_dir_issues + within_red_issues)[:3],
             },
+            {
+                "critic_id": "Hook-Watchability-Gate",
+                "role": "CTR Hook, Attribution Rhythm & Subscriber Close",
+                "score": float(watchability_summary.get("watchability_score", 8.5)),
+                "verdict": "pass" if watchability_ok else "fail",
+                "feedback": [
+                    f"Hook outlet leads={watchability_summary.get('hook_outlet_lead_count', 0)}, "
+                    f"max consecutive unverified={watchability_summary.get('max_consecutive_unverified', 0)}, "
+                    f"sub close={watchability_summary.get('b5_has_sub_or_series_close', False)}."
+                ]
+                if watchability_ok
+                else watchability_issues[:3],
+            },
         ]
         payload["score_arithmetic"] = {
             "rubric_sum": raw_rubric_sum,
@@ -1112,6 +1149,13 @@ def run(ctx: RunContext) -> StageArtifact:
             "llm_raw_score": llm_score,
             "sub_critic_mean": round(sum(float(v["score"]) for v in payload["verdicts"]) / max(1, len(payload["verdicts"])), 2),
             "capped_by_rubric": bool(llm_score is not None and float(llm_score) > raw_rubric_sum),
+            "rubric_weights": {
+                "evidence_provenance_quality": 0.25,
+                "claim_coverage_alignment": 0.25,
+                "legal_procedural_precision": 0.15,
+                "language_and_market_fit": 0.15,
+                "structure_pacing_and_tts": 0.20,
+            },
         }
 
     # Non-story preset calibrated dry-run path

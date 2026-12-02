@@ -8,6 +8,7 @@ from app.schemas.story_contracts import EvidenceClaim, StoryScriptCriticGates, S
 from app.services.model_gateway import ModelGateway
 from app.services.story_provenance_engine import (
     check_audit_speak_leakage,
+    check_hook_watchability_and_retention,
     check_narrative_case_balance,
     check_script_double_hedging,
     check_stage_direction_leakage,
@@ -21,6 +22,7 @@ from app.services.story_provenance_engine import (
     line_matches_expected_qualifier,
     summarize_evidence_provenance,
 )
+from core.pacing_budgeter import compute_ledger_adaptive_duration_target
 from stages.s02_research import _filter_topically_relevant_claims
 from stages.s03_script import _soften_kr_reported_predicate, _upgrade_prefix_for_bucket
 
@@ -502,3 +504,85 @@ def test_investigative_records_review_not_classified_as_bill_proposed():
         "verification_status": "verified_primary",
     }
     assert classify_claim_provenance(bill_claim, market="KR")["procedural_status"] == "bill_proposed"
+
+
+def test_ledger_adaptive_duration_target_bounds():
+    """Duration target scales proportionally with ledger claims and caps thin primary ledgers."""
+    assert compute_ledger_adaptive_duration_target(10, 0.10, preset_target=220.0, preset_min=180.0, preset_max=300.0) == 204.0
+    assert compute_ledger_adaptive_duration_target(15, 0.30, preset_target=220.0, preset_min=180.0, preset_max=300.0) == 264.0
+    assert compute_ledger_adaptive_duration_target(20, 0.30, preset_target=220.0, preset_min=180.0, preset_max=300.0) == 300.0
+    assert compute_ledger_adaptive_duration_target(18, 0.05, preset_target=220.0, preset_min=180.0, preset_max=300.0) == 240.0
+
+
+def test_hook_watchability_and_retention_gate():
+    """Watchability gate catches outlet-spam hooks, consecutive identical unverified disclaimers, aporia & weak titles."""
+    ledger = [
+        {"claim_id": f"C{i:03d}", "source_name": sn, "source_type": "press"}
+        for i, sn in enumerate(["YTN", "Seoul Economic TV", "KBS News", "Maeil Business Newspaper", "Investing.com", "Seoul Economy News", "Financial Consumer News", "Yonhap News Agency"], start=1)
+    ]
+    bad_beats = [
+        {
+            "beat_id": "B1_hook",
+            "lines": [
+                {"line_id": "B1_L01", "text": "와이티엔은 심야 소집을 보도했습니다.", "claim_ids": ["C001"]},
+                {"line_id": "B1_L02", "text": "와이티엔이 전한 건 조사 착수입니다.", "claim_ids": ["C001"]},
+                {"line_id": "B1_L03", "text": "서울경제티브이 보도의 쟁점은 괴롭힘 여부입니다.", "claim_ids": ["C002"]},
+            ],
+        },
+        {"beat_id": "B2_setup", "lines": [{"line_id": "B2_L01", "text": "케이비에스 뉴스 보도에 따르면 과거 폭로가 있었습니다.", "claim_ids": ["C003"]}]},
+        {"beat_id": "B3_scheme", "lines": [{"line_id": "B3_L01", "text": "매일경제 보도에 따르면 기록 검토가 시작됐습니다.", "claim_ids": ["C004"]}]},
+        {
+            "beat_id": "B4_crack",
+            "lines": [
+                {"line_id": "B4_L01", "text": "인베스팅닷컴의 확인되지 않은 초기 보도에 담겼습니다.", "claim_ids": ["C005"]},
+                {"line_id": "B4_L02", "text": "인베스팅닷컴의 미확인 보도에 따르면 우려가 나옵니다.", "claim_ids": ["C005"]},
+                {"line_id": "B4_L03", "text": "서울경제의 확인되지 않은 초기 보도에 따르면 하락했습니다.", "claim_ids": ["C006"]},
+            ],
+        },
+        {
+            "beat_id": "B5_aftermath",
+            "lines": [
+                {"line_id": "B5_L01", "text": "파이낸셜소비자뉴스 보도에 따르면 특별근로감독을 요구했습니다.", "claim_ids": ["C007"]},
+                {"line_id": "B5_L02", "text": "남겨진 질문은 아직 풀리지 않았습니다.", "claim_ids": []},
+            ],
+        },
+    ]
+    ok_bad, bad_issues, bad_sum = check_hook_watchability_and_retention(
+        bad_beats, ledger, title="400명 호출은 직장 내 괴롭힘일까?", market="KR"
+    )
+    assert not ok_bad
+    assert bad_sum["hook_outlet_lead_count"] == 3
+    assert bad_sum["max_consecutive_unverified"] == 3
+    assert bad_sum["repeated_outlet_unverified_pairs"] == 1
+    assert bad_sum["b5_dead_end_aporia"] is True
+    assert bad_sum["title_weak_ending"] is True
+    assert bad_sum["watchability_score"] <= 4.0
+    assert len(bad_issues) >= 4
+
+    good_beats = [
+        {
+            "beat_id": "B1_hook",
+            "lines": [
+                {"line_id": "B1_L01", "text": "자정에 직원 400명을 소집한 책임은 누구에게 있습니까?", "claim_ids": ["C001"]},
+                {"line_id": "B1_L02", "text": "보도에 따르면 노동부가 들여다보기 시작한 건 출석부였습니다.", "claim_ids": ["C001"]},
+                {"line_id": "B1_L03", "text": "10년째 반복된 같은 이름의 기록입니다.", "claim_ids": ["C002"]},
+            ],
+        },
+        {"beat_id": "B2_setup", "lines": [{"line_id": "B2_L01", "text": "케이비에스 보도에 따르면 2016년에도 폭로가 나왔습니다.", "claim_ids": ["C003"]}]},
+        {"beat_id": "B3_scheme", "lines": [{"line_id": "B3_L01", "text": "매일경제는 근로감독관의 근태 기록 검토를 전했습니다.", "claim_ids": ["C004"]}]},
+        {"beat_id": "B4_crack", "lines": [{"line_id": "B4_L01", "text": "인베스팅닷컴의 미확인 초기 보도에서는 지배구조 우려가 언급됐습니다.", "claim_ids": ["C005"]}, {"line_id": "B4_L02", "text": "연합 보도는 국회 소환을 짚었습니다.", "claim_ids": ["C008"]}]},
+        {
+            "beat_id": "B5_aftermath",
+            "lines": [
+                {"line_id": "B5_L01", "text": "자정의 호출은 누구의 근로시간으로 기록됩니까?", "claim_ids": []},
+                {"line_id": "B5_L02", "text": "한국 기업 거버넌스 추적을 계속 보시려면 구독을 눌러 주세요.", "claim_ids": []},
+            ],
+        },
+    ]
+    ok_good, good_issues, good_sum = check_hook_watchability_and_retention(
+        good_beats, ledger, title="자정에 400명을 부른 사람 — 노동부가 센 것은 출석부였다", market="KR"
+    )
+    assert ok_good and good_issues == []
+    assert good_sum["watchability_score"] >= 9.0
+    assert good_sum["b5_has_sub_or_series_close"] is True
+    assert good_sum["title_weak_ending"] is False

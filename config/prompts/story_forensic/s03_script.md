@@ -13,18 +13,21 @@ Every spoken line (`text`) MUST be written in 100% natural, authoritative, journ
 ## 5-Beat Docudrama Architecture & Scene Pacing Rules
 Every Beat MUST be decomposed into crisp, TTS-calibrated 3-to-5 second lines (target total spoken duration `180s–300s` calibrated to spoken TTS units/syllables after numeral expansion):
 1. `B1_hook` (Strictly `<= 25s` measured TTS duration, ideally `16s–23s`, **3 lines** `B1_L01`–`B1_L03`):
-   - **Verified Premise Mandate**: Beat 1 opening premise MUST anchor in `verified_primary` or `corroborated_secondary` `primary_catalyst` records. NEVER elevate `unverified_secondary` rumors or un-enacted proposals as Beat 1's settled opening hook.
-   - Line 1 (`B1_L01`, visual_hook: "stat_hero"): Cold strike naming the primary catalyst event + target actor + concrete quantitative figure.
-   - Line 2 (`B1_L02`, visual_hook: "stamp"): Confirmed official scale or statutory/enforcement stamp grounded in verified evidence.
-   - Line 3 (`B1_L03`, visual_hook: "ruler_measure"): Sharp systemic paradox framing the core investigative question.
+   - **Verified Premise & Stakes-First Hook Mandate**: Beat 1 opening premise MUST anchor in `verified_primary` or `corroborated_secondary` `primary_catalyst` records without elevating `unverified_secondary` rumors. **NEVER open `B1_L01`–`B1_L03` with press outlet names** (never `"와이티엔은..."`, `"Reuters reported..."`, `"Theo báo..."`). Start directly with the human stakes, quantitative shock, or viewer question (`"자정에 직원 약 400명을 부른다면..."`), keeping clean reported attribution mid-sentence without double hedging.
+   - Line 1 (`B1_L01`, visual_hook: "stat_hero"): Cold strike naming the core stakes + target actor + concrete quantitative figure (NO outlet name lead).
+   - Line 2 (`B1_L02`, visual_hook: "stamp"): Confirmed official inquiry, statutory trigger, or scale stamp grounded in verified evidence.
+   - Line 3 (`B1_L03`, visual_hook: "ruler_measure"): Sharp chronological pattern or systemic paradox framing why this matters now.
 2. `B2_setup` (17% budget, 4 distinct lines `B2_L01`–`B2_L04`):
    - The façade: Pre-crisis baseline, institutional prestige, and early warning signals accumulating underneath. Vary sentence endings cleanly; NEVER repeat boilerplate template tails.
 3. `B3_scheme` (33% budget, 5–6 distinct lines `B3_L01`–`B3_L06`):
    - The forensic autopsy: Trace Level 2 `transmission_mechanism` step-by-step using payment flows, contractual loopholes, and verified ledger metrics. Keep exact causal polarity (increases vs decreases, regional vs national scope).
 4. `B4_crack` (25% budget, 4–5 distinct lines `B4_L01`–`B4_L05`):
-   - The unraveling: Audits, regulatory notices, counterparty pressure, and preliminary/contested allegations clearly qualified by source.
+   - The unraveling: Audits, regulatory notices, counterparty pressure, and preliminary/contested allegations clearly qualified by source. Name the reporting outlet + unverified qualifier **ONCE per claim**; NEVER repeat identical `<outlet>의 확인되지 않은...` / `<outlet>의 미확인...` disclaimers across consecutive lines or stack 3+ consecutive unverified lines.
 5. `B5_aftermath` (17% budget, 3–4 distinct lines `B5_L01`–`B5_L04`):
-   - The reckoning: Verified consequences, enacted safeguards or remaining accountability gaps resolving B1's paradox. Avoid generic YouTube meta-disclaimers.
+   - The reckoning & High-Conversion Close: Resolve the concrete stakes (accountability / oversight / corporate governance implications) with an answerable viewer question AND **ONE concise non-factual channel/series subscribe close** (`visual_hook: "stop_motion_hit"`, `claim_ids: []`) explaining what the channel tracks and inviting viewers to subscribe (`구독`). **FORBID** dead-end aporia endings (`"남겨진 질문은 아직 풀리지 않았습니다"`, `"remains unanswered"`).
+
+## High-CTR Title & Attribution Rhythm Rules
+- Always emit a punchy `"title"` in the JSON root: combine a concrete number/time tension + contrast dash (`—`) or surprising object/record anchor; **FORBID** weak ambiguous question endings (`~일까?`, `~인가?`, `"Is ...?"`).
 
 ## Legal Safeguards, Provenance & Citation Contract (Mandatory)
 1. **Substantive Claim Coverage & Alignment**: Cover **>= 60%** of `evidence_ledger` claims (`100%` of verified `primary_catalyst` claims and `>= 75%` of verified `transmission_mechanism` claims), citing valid `claim_ids` whose entities, metrics, dates, and causal polarity appear accurately in the line. Also emit an explicit `statement_claim_map` linking every `line_id` to its `claim_ids` and `verification_status`.
@@ -58,7 +61,8 @@ Produce pure valid JSON matching the following contract:
 {
   "preset": "story_forensic",
   "topic": "<TOPIC_NAME>",
-  "total_words": 500,
+  "title": "<HIGH_CTR_YOUTUBE_TITLE_WITH_NUMBER_AND_CONTRAST_NO_WEAK_QUESTION_ENDING>",
+  "total_words": 400,
   "est_duration_s": 240.0,
   "beats": [
     {

@@ -3287,3 +3287,166 @@ def check_within_script_redundancy(
                 )
 
     return (len(issues) == 0, issues)
+
+
+def check_hook_watchability_and_retention(
+    beats: List[Dict[str, Any]],
+    evidence_ledger: List[Dict[str, Any]],
+    title: str = "",
+    market: str = "EN",
+) -> Tuple[bool, List[str], Dict[str, Any]]:
+    """Audit CTR/retention packaging: avoid press-outlet-name spam in 0-20s B1 hook,
+    consecutive redundant unverified disclaimers in B2-B5, and dead-end aporia endings.
+    """
+    title_s = (title or "").strip()
+    m = normalize_market_code(market)
+    if m == "KR":
+        title_weak = bool(re.search(r"(?:을까|일까|할까|될까|인가|일까요)[.?]?$", title_s))
+    elif m == "JA":
+        title_weak = bool(re.search(r"(?:でしょうか|のか)[？?]?$", title_s))
+    else:
+        title_weak = bool(re.match(r"^(?:Is|Could|Might|Should|Will|Are)\s+", title_s, re.IGNORECASE) and title_s.endswith("?"))
+
+    default_summary: Dict[str, Any] = {
+        "hook_outlet_lead_count": 0,
+        "max_consecutive_unverified": 0,
+        "repeated_outlet_unverified_pairs": 0,
+        "b5_dead_end_aporia": False,
+        "b5_has_sub_or_series_close": False,
+        "title_weak_ending": title_weak,
+        "watchability_score": 8.5,
+    }
+    if not evidence_ledger or len(evidence_ledger) < 8 or not beats or len(beats) < 5:
+        return True, [], default_summary
+
+    outlet_tokens: List[str] = [
+        "와이티엔", "서울경제티브이", "서울경제", "매일경제", "한국경제", "케이비에스", "엠비씨", "에스비에스",
+        "연합뉴스", "조선일보", "중앙일보", "동아일보", "한겨레", "인베스팅닷컴", "파이낸셜소비자뉴스",
+        "reuters", "bloomberg", "cnbc", "wsj", "wall street journal", "nyt", "new york times",
+        "ap news", "bbc", "nhk", "nikkei", "asahi", "vnexpress", "tuổi trẻ", "thanh niên",
+    ]
+    for ev in evidence_ledger:
+        sn = str(ev.get("source_name") or "").strip().lower() if isinstance(ev, dict) else str(getattr(ev, "source_name", "") or "").strip().lower()
+        st = str(ev.get("source_type") or "press").lower() if isinstance(ev, dict) else str(getattr(ev, "source_type", "press") or "press").lower()
+        if sn and st == "press" and sn not in outlet_tokens:
+            outlet_tokens.append(sn)
+
+    def _matched_outlets(txt: str) -> set[str]:
+        low = re.sub(r"\s+", "", txt.lower())
+        hits: set[str] = set()
+        for tok in outlet_tokens:
+            tok_norm = re.sub(r"\s+", "", tok.lower())
+            if len(tok_norm) >= 2 and tok_norm in low:
+                hits.add(tok_norm)
+        return hits
+
+    def _starts_with_outlet(txt: str) -> bool:
+        head_nospace = re.sub(r"\s+", "", txt)[:14].lower()
+        for tok in outlet_tokens:
+            tok_norm = re.sub(r"\s+", "", tok.lower())
+            if len(tok_norm) >= 2 and tok_norm in head_nospace:
+                return True
+        return False
+
+    issues: List[str] = []
+
+    # 1. Check Beat 1 Hook (0-20s): forbid opening >=2 lines with press outlet names
+    b1_lines = beats[0].get("lines", []) or []
+    hook_outlet_lead_count = sum(
+        1 for ln in b1_lines
+        if isinstance(ln, dict) and _starts_with_outlet(str(ln.get("text") or ""))
+    )
+    if hook_outlet_lead_count >= 2:
+        issues.append(
+            f"Beat 1 (0-20s hook) opens {hook_outlet_lead_count} lines with press outlet names; open with concrete stakes, numbers, or viewer paradox instead."
+        )
+
+    # 2. Check B2-B5 unverified disclaimer stacking & repeated same-outlet unverified pairs
+    unverified_markers = (
+        "확인되지 않은", "미확인", "unconfirmed", "unverified", "未確認", "chưa kiểm chứng", "chưa được xác minh",
+    )
+    body_lines: List[Dict[str, Any]] = []
+    for b in beats[1:]:
+        if isinstance(b, dict):
+            for ln in b.get("lines", []) or []:
+                if isinstance(ln, dict) and str(ln.get("text") or "").strip():
+                    body_lines.append(ln)
+
+    max_consec_unv = 0
+    cur_consec_unv = 0
+    repeated_pairs = 0
+    prev_unv = False
+    prev_outlets: set[str] = set()
+
+    for ln in body_lines:
+        txt = str(ln.get("text") or "").strip()
+        txt_low = txt.lower()
+        has_unv = any(mk in txt_low for mk in unverified_markers)
+        cur_outlets = _matched_outlets(txt)
+        if has_unv:
+            cur_consec_unv += 1
+            if cur_consec_unv > max_consec_unv:
+                max_consec_unv = cur_consec_unv
+            if prev_unv and (prev_outlets & cur_outlets):
+                repeated_pairs += 1
+        else:
+            cur_consec_unv = 0
+        prev_unv = has_unv
+        prev_outlets = cur_outlets if has_unv else set()
+
+    if max_consec_unv >= 3:
+        issues.append(
+            f"B2-B5 stacks {max_consec_unv} consecutive unverified disclaimer lines; alternate rhythm or consolidate multi-sentence claim attribution."
+        )
+    if repeated_pairs > 0:
+        issues.append(
+            f"Found {repeated_pairs} adjacent line pair(s) repeating unverified disclaimer with the exact same media outlet; name and qualify once per outlet/claim."
+        )
+
+    # 3. Check Beat 5 closing quality: block dead-end aporia & score subscriber/series close
+    b5_lines = [ln for ln in (beats[-1].get("lines", []) or []) if isinstance(ln, dict) and str(ln.get("text") or "").strip()]
+    last_text = str(b5_lines[-1].get("text") or "").strip() if b5_lines else ""
+    last_low = last_text.lower()
+    aporia_patterns = (
+        "남겨진 질문은 아직 풀리지 않았습니다", "질문은 아직 풀리지 않았", "해답은 아직 없습니다",
+        "remains unanswered", "still no answer", "答えは出ていません", "vẫn chưa có lời giải",
+    )
+    b5_dead_end_aporia = any(ap in last_low for ap in aporia_patterns)
+    if b5_dead_end_aporia:
+        issues.append(
+            "Beat 5 ends with dead-end aporia ('남겨진 질문은 아직 풀리지 않았습니다' / unanswered); replace with an answerable stake + channel/series subscribe close."
+        )
+
+    sub_markers = (
+        "구독", "추적합니다", "다음 편", "후속 분석", "시리즈",
+        "subscribe", "follow the next", "next investigation", "next episode",
+        "チャンネル登録", "続報", "đăng ký", "kỳ tiếp theo",
+    )
+    b5_has_sub_or_series_close = any(
+        any(sm in str(ln.get("text") or "").lower() for sm in sub_markers)
+        for ln in b5_lines
+    )
+
+    w_score = 9.2
+    if hook_outlet_lead_count >= 2:
+        w_score -= 2.5
+    if max_consec_unv >= 3 or repeated_pairs > 0:
+        w_score -= 1.5
+    if b5_dead_end_aporia:
+        w_score -= 1.5
+    if title_weak:
+        w_score -= 1.0
+    if not b5_has_sub_or_series_close:
+        w_score -= 1.2
+    w_score = round(max(1.0, min(9.5, w_score)), 2)
+
+    summary = {
+        "hook_outlet_lead_count": hook_outlet_lead_count,
+        "max_consecutive_unverified": max_consec_unv,
+        "repeated_outlet_unverified_pairs": repeated_pairs,
+        "b5_dead_end_aporia": b5_dead_end_aporia,
+        "b5_has_sub_or_series_close": b5_has_sub_or_series_close,
+        "title_weak_ending": title_weak,
+        "watchability_score": w_score,
+    }
+    return (len(issues) == 0, issues, summary)

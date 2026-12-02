@@ -432,6 +432,7 @@ class StoryScriptCriticGates(BaseModel):
     anti_audit_speak_gate: bool = True
     anti_stage_direction_gate: bool = True
     narrative_case_balance_gate: bool = True
+    watchability_hook_gate: bool = True
 
 
 class StoryCriticViolation(BaseModel):

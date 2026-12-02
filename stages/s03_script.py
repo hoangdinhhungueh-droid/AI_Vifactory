@@ -2442,15 +2442,18 @@ def run(ctx: RunContext) -> StageArtifact:
         from app.services.story_provenance_engine import (
             audit_statement_claim_alignment,
             check_audit_speak_leakage,
+            check_hook_watchability_and_retention,
             check_market_entity_appropriateness,
             check_narrative_case_balance,
             check_stage_direction_leakage,
             check_target_market_language_purity,
             check_within_script_redundancy,
+            summarize_evidence_provenance,
         )
         from core.llm_json import parse_llm_json
         from core.pacing_budgeter import (
             DOCUDRAMA_SPEECH_RATES,
+            compute_ledger_adaptive_duration_target,
             count_speech_units,
             estimate_script_speech_duration,
             get_market_unit_bounds,
@@ -2515,7 +2518,16 @@ def run(ctx: RunContext) -> StageArtifact:
             if dw:
                 d_min = float(getattr(dw, "min", 180.0) or 180.0)
                 d_max = float(getattr(dw, "max", 300.0) or 300.0)
-                target_run_s = float(getattr(dw, "target", 240.0) or 240.0)
+                target_run_s = float(getattr(dw, "target", 220.0) or 220.0)
+        prov_summary_s2 = summarize_evidence_provenance(evidence_raw)
+        ver_prim_ratio = float(prov_summary_s2.get("primary_only_ratio", 0.0))
+        target_run_s = compute_ledger_adaptive_duration_target(
+            total_claims=len(evidence_ledger),
+            verified_primary_ratio=ver_prim_ratio,
+            preset_target=target_run_s,
+            preset_min=max(180.0, d_min),
+            preset_max=d_max,
+        )
         u_min, u_max = get_market_unit_bounds(market, preset_obj=preset_obj)
         rate_eff = float(DOCUDRAMA_SPEECH_RATES.get(market, 2.0833))
         prompt_u_min = max(u_min, int(d_min * rate_eff * 1.04))
@@ -3180,32 +3192,34 @@ def run(ctx: RunContext) -> StageArtifact:
                         )
                 if market == "KR":
                     user_prompt += (
-                        "CRITICAL LANGUAGE & PROVENANCE MANDATE FOR KOREAN (KR) MARKET:\n"
+                        "CRITICAL LANGUAGE, HOOK WATCHABILITY & PROVENANCE MANDATE FOR KOREAN (KR) MARKET:\n"
                         "1. Write 100% natural, authoritative investigative Korean narration (Hangul) in polite '-습니다/-입니다' honorifics (NEVER plain '-한다'). Spell out foreign acronyms phonetically in Hangul (e.g. '와이티엔', '티브이', '디엘', NEVER Latin 'TV', 'YTN', 'DL').\n"
-                        "   Include a grounded date anchor (e.g. '2026년 11월 30일 보도 피드에 따르면') in B1 or B4 clearly identified as the report/feed date.\n"
-                        f"2. STRICT LENGTH & PACING: Total 180-300s ({prompt_u_min}-{u_max} spoken Hangul+numeral syllables across 19-24 lines; target >= {prompt_u_min} syllables so duration exceeds 185s). Beat 1 (B1_hook) MUST have ONLY 3 concise lines totaling <= 95 syllables (~15-20s) and cite ONLY verified_primary, official_regulation, or corroborated_secondary claim_ids (NEVER put unverified_secondary / unconfirmed_claim inside B1_hook!).\n"
-                        "3. STRICT ATTRIBUTION SPECIFICITY (Gate 3):\n"
-                        "   - For claims with credibility_tier='unconfirmed_claim' (RSS snippets/unverified reports): Attribute ONLY as preliminary/unconfirmed reporting ('초기 보도에 따르면', '확인되지 않은 보도에 따르면', '일부 보도에 따르면', '전해진 바에 따르면'). NEVER claim them as '언론사 취재 결과', '취재 결과', or '감독 당국의 조사'!\n"
-                        "     DO NOT frame unverified secondary reports as established statutory authority ('개정 법률에 따른') or binding state guarantees ('국가가 보장하는')! Qualify them strictly as reported proposals or media speculation ('보도에 제시된 방안에 따르면', '언론 일각에서는 정책적 선례라는 해석이 제기됐습니다').\n"
-                        "   - For claims with credibility_tier='official_regulation' or government announcements: Attribute to the announcement or statute ('정부 발표에 따르면', '공식 발표 자료에 따르면', '현행 법령에 따르면'). Do NOT invent non-existent investigations ('감독 당국의 조사' is forbidden unless the claim explicitly describes a supervisory investigation).\n"
-                        "   - For claims with credibility_tier='press_allegation' / corroborated_secondary: Attribute to reporting ('보도에 따르면', '언론 보도를 보면', '당시 분석 보도에 따르면').\n"
+                        "   Include a grounded date anchor (e.g. '2026년 11월 30일 보도') clearly preserving the exact event vs report date.\n"
+                        "2. HIGH-CTR TITLE & STAKES-FIRST HOOK (0-20s):\n"
+                        "   - TITLE: Return a compelling YouTube documentary 'title' field combining concrete numbers/time stakes + em-dash contrast ('—') or tangible artifact anchor (e.g. '출석부'). STRICTLY FORBID weak ambiguous question endings ('~일까?', '~인가?', '~일까요?').\n"
+                        f"   - PACING BUDGET: Total {int(round(target_run_s * 4.7 * 0.90))}-{u_max} spoken Hangul+numeral syllables across 19-24 lines (~{target_run_s:.0f}s target matching ledger depth; NEVER pad thin ledgers with filler). Beat 1 (B1_hook) MUST have ONLY 3 crisp lines totaling 85-105 syllables (~17-22s) citing ONLY verified_primary, official_regulation, or corroborated_secondary claim_ids (NEVER put unverified_secondary / unconfirmed_claim inside B1_hook!).\n"
+                        "   - ZERO OUTLET-NAME SPAM IN HOOK: NEVER start B1_L01, B1_L02, or B1_L03 with a press outlet name (FORBIDDEN: '와이티엔은 ...', '서울경제티브이 보도의...'). Open IMMEDIATELY with concrete human stakes, exact numbers, or a sharp viewer question ('자정에 직원 약 400명을 부른다면, 그 시간은 누구의 근로시간입니까?'), keeping reported attribution cleanly mid-sentence without double hedging ('것인 것으로 전해졌습니다' FORBIDDEN).\n"
+                        "3. STRICT ATTRIBUTION SPECIFICITY & ANTI-DISCLAIMER RHYTHM (Gate 3 + Gate 15):\n"
+                        "   - Name the reporting outlet (source_name) ONCE when introducing each new press/secondary claim in B2-B4; NEVER repeat '<매체명>의 확인되지 않은 초기 보도' and '<매체명>의 미확인 보도' across consecutive lines or stack 3+ consecutive unverified disclaimer lines (fold multiple unverified points from one outlet cleanly or alternate with crisp narrative/case facts).\n"
+                        "   - For claims with credibility_tier='unconfirmed_claim' (RSS snippets): Attribute ONLY as preliminary/unconfirmed reporting ('확인되지 않은 초기 보도에 따르면', '미확인 보도에 따르면'), NEVER calling them '언론사 취재 결과' or '감독 당국의 조사'.\n"
+                        "   - For credibility_tier='official_regulation' / statutes: Attribute to the statute or official portal ('국가법령정보센터에 실린...', '공식 발표 자료에 따르면'). Keep pure statute lines short (NO consecutive 2-line repetition of the same article title like '제76조의2').\n"
                         "   - Distinguish 'court_judgment' (법원 확정 판결에 따르면) vs 'indictment' (검찰 공소장에 따르면) vs 'criminal_complaint' (고발장·소장에 따르면).\n"
-                        "4. ANTI-REPETITIVE TEMPLATE FILLER (Gate 5):\n"
-                        "   - DO NOT start consecutive lines with '보도에 따르면' or '취재에 따르면'! Alternate between lines with attributions and narrative/structural explanatory lines.\n"
-                        "   - Include ONLY 2-3 short, distinct, CASE-SPECIFIC tactile transitions across B2-B4 (max 1 per beat, with visual_hook='pattern_interrupt' or 'grease_pencil' and NO claim_ids). STRICTLY FORBID repeating generic abstract escalation clichés like '경고는 무시됐습니다.', '위험은 은폐됐습니다.', '구멍은 커졌습니다.', '균열이 드러났습니다.', '압박은 커졌습니다.'!\n"
+                        "4. ANTI-REPETITIVE FILLER & COMPACT HIGH-RETENTION TRANSITIONS (Gate 5):\n"
+                        "   - Put the sharpest verified market/case tension early cleanly; alternate between reported facts and crisp structural contrast lines.\n"
+                        "   - Include 2-3 short, distinct, CASE-SPECIFIC tactile transitions across B2-B4 (max 1 per beat, visual_hook='pattern_interrupt' or 'grease_pencil', NO claim_ids). FORBID generic clichés like '경고는 무시됐습니다.', '위험은 은폐됐습니다.'.\n"
                         "5. STRICT CAUSAL DISCIPLINE & SOFTENED PREDICATES (Rule 130):\n"
-                        "   - NEVER assert macro causal leaps (e.g. '손실이 공공으로 이전됐다', '청구서는 국가로 향했다') unless a cited claim explicitly proves that consequence.\n"
-                        "   - When citing analytical findings or allegations, use softened reported verbs ('넘겼다는 분석입니다', '넘긴 것으로 전해졌습니다'), NEVER definitive past tense ('넘겼습니다').\n"
-                        "   - NEVER double a reporting lead with an active reporting verb in the same sentence (use EITHER '[매체명]은 ... 보도했습니다' OR '보도에 따르면 ...', NEVER '취재 보도에 의하면 [매체명]은 ... 보도했습니다').\n"
-                        "   - STRICT FACT-VS-COMMENTARY BOUNDARY: Report ONLY facts the outlet actually stated inside factual lines with claim_ids; NEVER attach press claim_ids to narrator-invented analytical sub-questions that go beyond what the cited outlet reported (keep analytical framing clearly separated from '언론 취재 결과').\n"
-                        "6. SOURCE SPECIFICITY, VOICEOVER PURITY & CLAIM INTEGRITY (S04 Audit Strict Gate):\n"
-                        "   - LEDGER UTILIZATION & ANTI-REPETITION CAP: Prioritize all specific, dated press/case claims in the Evidence Ledger across B1-B5 (target >= 75% coverage). NEVER cite the same claim_id more than 2 times across the entire script and NEVER repeat the same investigation-review or statutory clause across consecutive beats B3 and B4.\n"
-                        "   - Name the exact media outlet (source_name) in EVERY press/secondary sentence; NEVER attribute unverified, RSS, or foreign press claims directly to government ministries, regulators, or financial institutions without naming the outlet and marking unverified status ('<매체명>의 확인되지 않은 초기 보도에 따르면' / '미확인 보도인 <매체명>에 따르면').\n"
-                        "   - For unverified_secondary claims whose dossier mentions a regulator or public registry, NEVER name that regulator/agency in the spoken sentence and NEVER narrate source-verification scaffolding; use ONE concise unverified reporting phrase only.\n"
-                        "   - Preserve each single claim's exact causal polarity, participants, scope, and Arabic numeric figures verbatim (e.g. '400명', '8%', '제76조의2', '1,000만 원'); keep full agency titles (e.g. '고용노동부') alongside statutory nouns; preserve statutory alternatives ('또는'/'~거나', NEVER collapse to '와/과') and legal scope qualifiers ('업무상 적정범위').\n"
-                        "   - NEVER read internal audit caveats or missing-document excuses aloud (STRICTLY FORBIDDEN: '공식 문건은 확보되지 않았습니다', '기사 원문은 확보되지 않았습니다', '자료 제출 요구서나 조사 기록은 확보되지 않았습니다', '집계 피드'). Report allegations cleanly in journalistic register without meta-apologies.\n"
-                        "   - VOICEOVER VS. STAGE-DIRECTION SEPARATION (CRITICAL TTS HYGIENE): 'text' is 100% pure spoken broadcast narration for TTS. STRICTLY FORBID speaking prop/desk stage directions aloud (NEVER write '종이 명패를 뒤집습니다', '종이 시계에 자정을 표시합니다', '판정 칸은 비워 둡니다', or '근태 카드를 놓습니다' inside 'text'). Put physical papercut desk actions ONLY in each line's optional 'stage_direction' field.\n"
-                        "   - Every factual line across ALL 5 beats (including B5_aftermath) MUST carry matching claim_ids; ONLY 2-6 word pattern interrupts or one short closing question may omit claim_ids.\n\n"
+                        "   - NEVER assert macro causal leaps unless a cited claim proves that consequence.\n"
+                        "   - Use softened reported verbs for analytical findings/allegations ('~라는 분석입니다', '~로 전해졌습니다'), NEVER definitive past tense ('~했습니다') on contested conduct.\n"
+                        "   - NEVER double a reporting lead with an active reporting verb in the same sentence.\n"
+                        "   - STRICT FACT-VS-COMMENTARY BOUNDARY: Report ONLY facts the outlet actually stated inside factual lines with claim_ids.\n"
+                        "6. HIGH-CONVERSION BEAT 5 CLOSE, VOICEOVER PURITY & CLAIM INTEGRITY:\n"
+                        "   - HIGH-CONVERSION CLOSE (B5_aftermath): FORBID dead-end aporia endings ('남겨진 질문은 아직 풀리지 않았습니다'). End B5_aftermath with (a) ONE answerable core accountability question without digits and (b) ONE concise non-factual channel/series subscribe close (visual_hook='stop_motion_hit', claim_ids=[], ZERO digits, explicitly stating what this investigative series tracks and inviting '구독').\n"
+                        "   - LEDGER COVERAGE: Cover >= 75% (ideally 100%) of ledger claims across B1-B5; NEVER cite the same claim_id >= 3 times in B2-B4.\n"
+                        "   - For unverified_secondary claims whose dossier mentions a regulator/public registry, NEVER name that agency in the spoken sentence without explicit outlet qualification.\n"
+                        "   - Preserve each single claim's exact causal polarity, participants, scope, and Arabic numeric figures verbatim (e.g. '400명', '8%', '제76조의2'); preserve statutory alternatives ('또는'/'~거나') and scope qualifiers.\n"
+                        "   - NEVER read internal audit caveats or missing-document excuses aloud ('공식 문건은 확보되지 않았습니다', '기사 원문은 확보되지 않았습니다', '집계 피드' FORBIDDEN).\n"
+                        "   - VOICEOVER VS. STAGE-DIRECTION SEPARATION: 'text' is 100% pure spoken TTS copy; put physical papercut desk cues ONLY in 'stage_direction'.\n"
+                        "   - Every factual line across B1-B5 MUST carry matching claim_ids; ONLY 2-6 word pattern interrupts, Beat 5's closing question, and Beat 5's single subscribe/series close line may omit claim_ids (each containing ZERO digits).\n\n"
                     )
                 elif market == "JA":
                     user_prompt += (
@@ -3276,6 +3290,27 @@ def run(ctx: RunContext) -> StageArtifact:
                     "- Return ONLY valid JSON with 'beats' array. Do not output conversational commentary, critique, or disclaimers outside the JSON structure.\n"
                     "Start response immediately with { and end with }. Output ONLY valid JSON adhering to schema with NO preamble."
                 )
+
+                def _extract_valid_llm_title(raw_resp_text: str, market_code: str, fallback_title: str) -> str:
+                    try:
+                        p_json = parse_llm_json(raw_resp_text)
+                        if isinstance(p_json, list):
+                            p_json = p_json[0] if p_json and isinstance(p_json[0], dict) else {}
+                        if not isinstance(p_json, dict):
+                            return fallback_title
+                        cand = re.sub(r"\s+", " ", str(p_json.get("title") or "").strip())
+                        if not (12 <= len(cand) <= 95):
+                            return fallback_title
+                        m_u = (market_code or "EN").upper()
+                        if m_u in ("KR", "KO") and re.search(r"(?:을까|일까|할까|될까|인가|일까요)[.?]?$", cand):
+                            return fallback_title
+                        if m_u in ("JA", "JP") and re.search(r"(?:でしょうか|のか)[？?]?$", cand):
+                            return fallback_title
+                        t_ok, _ = check_target_market_language_purity(cand, market=market_code, grounded_proper_nouns=grounded_nouns)
+                        return cand if t_ok else fallback_title
+                    except ValueError as _title_err:
+                        logger.debug(f"[S03_SCRIPT] Title parse fallback: {_title_err}")
+                        return fallback_title
 
                 def _parse_and_build_llm_beats(raw_resp_text: str):
                     p_json = parse_llm_json(raw_resp_text)
@@ -3539,7 +3574,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     for tok in re.findall(r"\b[A-Z][A-Za-z0-9&\-]{1,}\b", str(ev_d.get("source_name", ""))):
                         grounded_nouns.add(tok)
 
-                def _eval_llm_beats(cand_beats: List[Tuple[str, float, List[StorySceneLine]]]) -> Dict[str, Any]:
+                def _eval_llm_beats(cand_beats: List[Tuple[str, float, List[StorySceneLine]]], cand_title_eval: str = "") -> Dict[str, Any]:
                     cand_lines = [ln.text for _, _, lns in cand_beats for ln in lns]
                     cand_full = " ".join(cand_lines)
                     cand_timing = estimate_script_speech_duration(cand_lines, market=market, docudrama_tempo=True)
@@ -3593,6 +3628,9 @@ def run(ctx: RunContext) -> StageArtifact:
                     narrative_balance_ok, narrative_balance_issues, _ = check_narrative_case_balance(
                         beats_dicts, evidence_raw, timeline=s02_timeline, market=market
                     )
+                    watchability_ok, watchability_issues, watchability_summary = check_hook_watchability_and_retention(
+                        beats_dicts, evidence_raw, title=(cand_title_eval or resolved_title), market=market
+                    )
                     from app.services.story_provenance_engine import has_entity_or_metric_signal as _has_sig
                     has_hollow_line = any(
                         bool(ln.claim_ids) and not any(
@@ -3625,6 +3663,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         and stage_dir_ok
                         and within_red_ok
                         and narrative_balance_ok
+                        and watchability_ok
                         and align_res.get("passed", False)
                     )
                     return {
@@ -3655,6 +3694,9 @@ def run(ctx: RunContext) -> StageArtifact:
                         "within_red_issues": within_red_issues,
                         "narrative_balance_ok": narrative_balance_ok,
                         "narrative_balance_issues": narrative_balance_issues,
+                        "watchability_ok": watchability_ok,
+                        "watchability_issues": watchability_issues,
+                        "watchability_summary": watchability_summary,
                         "has_hollow_line": has_hollow_line,
                     }
 
@@ -3670,10 +3712,12 @@ def run(ctx: RunContext) -> StageArtifact:
                 try:
                     llm_beats = _parse_and_build_llm_beats(raw_response)
                     llm_beats = _auto_repair_beats(llm_beats)
+                    cand_title = _extract_valid_llm_title(raw_response, market, resolved_title)
                 except ValueError as _parse_err1:
                     logger.warning(f"[S03_SCRIPT] Attempt 1 JSON parsing issue: {_parse_err1}")
                     llm_beats = []
-                eval_res = _eval_llm_beats(llm_beats)
+                    cand_title = resolved_title
+                eval_res = _eval_llm_beats(llm_beats, cand_title_eval=cand_title)
                 passed_pre = eval_res["passed"]
                 cand_timing = eval_res["cand_timing"]
                 cand_dur = eval_res["cand_dur"]
@@ -3702,10 +3746,15 @@ def run(ctx: RunContext) -> StageArtifact:
                     and eval_res["stage_dir_ok"]
                     and eval_res["within_red_ok"]
                     and eval_res["narrative_balance_ok"]
+                    and eval_res["watchability_ok"]
                     and len(qual_issues) <= 2
                     and align_res.get("coverage_ok")
                 ):
                     passed_pre = True
+
+                w_sum1 = eval_res.get("watchability_summary", {})
+                if passed_pre and len(evidence_raw) >= 8 and (w_sum1.get("title_weak_ending") or not w_sum1.get("b5_has_sub_or_series_close")):
+                    passed_pre = False
 
                 if not passed_pre:
                     repair_notes: List[str] = []
@@ -3730,6 +3779,12 @@ def run(ctx: RunContext) -> StageArtifact:
                         )
                     if not eval_res["narrative_balance_ok"]:
                         repair_notes.append(f"Too statute-heavy / non-narrative: {eval_res['narrative_balance_issues'][:3]}. Keep statute lines <= 30% and focus on case events & concrete visualizable facts.")
+                    if not eval_res["watchability_ok"]:
+                        repair_notes.append(f"CTR/Watchability failure: {eval_res['watchability_issues'][:3]}")
+                    if w_sum1.get("title_weak_ending"):
+                        repair_notes.append("Upgrade JSON 'title' to a punchy YouTube documentary headline with concrete numbers + contrast ('—'), removing weak question endings ('~일까?' / '~인가?').")
+                    if not w_sum1.get("b5_has_sub_or_series_close"):
+                        repair_notes.append("End B5_aftermath with ONE concise non-factual channel/series subscribe close (visual_hook='stop_motion_hit', claim_ids=[], ZERO digits, explicitly inviting '구독' / tracking the ongoing series).")
                     if not dur_ok or not units_ok:
                         if cand_timing["spoken_units"] < prompt_u_min or cand_dur < d_min:
                             shortfall = max(1, prompt_u_min - int(cand_timing["spoken_units"]))
@@ -3792,10 +3847,12 @@ def run(ctx: RunContext) -> StageArtifact:
                     try:
                         llm_beats_retry = _parse_and_build_llm_beats(raw_retry)
                         llm_beats_retry = _auto_repair_beats(llm_beats_retry)
+                        retry_title = _extract_valid_llm_title(raw_retry, market, cand_title)
                     except ValueError as _parse_err2:
                         logger.warning(f"[S03_SCRIPT] Attempt 2 JSON parsing issue ({retry_model}): {_parse_err2}")
                         llm_beats_retry = []
-                    eval_r = _eval_llm_beats(llm_beats_retry)
+                        retry_title = cand_title
+                    eval_r = _eval_llm_beats(llm_beats_retry, cand_title_eval=retry_title)
                     if eval_r["passed"] or (
                         len(llm_beats_retry) == 5
                         and eval_r["b1_ok"]
@@ -3809,10 +3866,12 @@ def run(ctx: RunContext) -> StageArtifact:
                         and eval_r["stage_dir_ok"]
                         and eval_r["within_red_ok"]
                         and eval_r["narrative_balance_ok"]
+                        and eval_r["watchability_ok"]
                         and len(eval_r["qual_issues"]) <= 2
                         and eval_r["align_res"].get("coverage_ok")
                     ):
                         llm_beats = llm_beats_retry
+                        cand_title = retry_title
                         cand_timing, cand_dur, b1_dur, b1_dur_ok, units_ok = (
                             eval_r["cand_timing"], eval_r["cand_dur"], eval_r["b1_dur"], eval_r["b1_dur_ok"], eval_r["units_ok"]
                         )
@@ -3823,8 +3882,9 @@ def run(ctx: RunContext) -> StageArtifact:
 
                 if passed_pre:
                     raw_beats = llm_beats
+                    resolved_title = cand_title
                     logger.info(
-                        f"[S03_SCRIPT] Live LLM accepted: {len(llm_beats)} beats, {cand_timing['spoken_units']} "
+                        f"[S03_SCRIPT] Live LLM accepted: title='{resolved_title}', {len(llm_beats)} beats, {cand_timing['spoken_units']} "
                         f"{cand_timing['unit_type']}, est={cand_dur:.1f}s (B1={b1_dur:.1f}s), cov={align_res['coverage_ratio']:.0%}."
                     )
                 else:
@@ -3839,6 +3899,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         f"qual={_d['qual_issues'][:2]}, cov_ok={_d['align_res'].get('coverage_ok')}, "
                         f"stage_dir_ok={_d['stage_dir_ok']}:{_d.get('stage_dir_issues', [])[:2]}, "
                         f"within_red_ok={_d['within_red_ok']}:{_d.get('within_red_issues', [])[:2]}, "
+                        f"watchability_ok={_d.get('watchability_ok')}:{_d.get('watchability_issues', [])[:2]}, "
                         f"audit_speak_ok={_d['audit_speak_ok']}, double_hedging_ok={_d['double_hedging_ok']}, "
                         f"narrative_balance_ok={_d['narrative_balance_ok']}, missing_claim_lines={_d['missing_claim_lines']}, "
                         f"has_b1_b5_redundancy={_d['has_b1_b5_redundancy']}, has_filler={_d['has_filler']}, "
@@ -3986,7 +4047,10 @@ def run(ctx: RunContext) -> StageArtifact:
             )
             if not has_b5_lw:
                 has_b5_lw = any(
-                    any(warn in str(getattr(ln, "text", "")) for warn in ("빈틈", "경고", "남겨진", "歪み", "hổng", "loophole", "warning"))
+                    any(
+                        warn in str(getattr(ln, "text", "")).lower()
+                        for warn in ("빈틈", "경고", "남겨진", "구독", "추적", "歪み", "hổng", "loophole", "warning", "subscribe", "follow", "登録", "đăng ký")
+                    )
                     for ln in b5_lines
                 )
             if not has_b5_lw:

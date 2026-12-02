@@ -7,13 +7,17 @@ resolution:
   height: 1080
 duration_window_s:
   min: 45
-  target: 180
+  target: 220
   max: 300
 narration:
-  wpm_estimate: 145
+  wpm_estimate: 125
+  pause_budget_ratio: 0.07
+  syllables_per_sec_by_market:
+    KR: 4.7
+    JA: 6.0
   word_budget:
     min: 95
-    max: 760
+    max: 450
 beat_duration_min_s: 2.4
 beat_duration_max_s: 3.85
 max_supporting_objects: 5

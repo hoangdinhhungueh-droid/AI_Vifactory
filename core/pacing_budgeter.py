@@ -207,6 +207,31 @@ def get_market_unit_bounds(market: str, preset_obj: Any = None) -> Tuple[int, in
     return u_min, u_max
 
 
+def compute_ledger_adaptive_duration_target(
+    total_claims: int,
+    verified_primary_ratio: float,
+    preset_target: float = 220.0,
+    preset_min: float = 180.0,
+    preset_max: float = 300.0,
+) -> float:
+    """Compute honest target runtime proportional to ledger depth and verified primary grounding.
+
+    Prevents thin ledgers from padding to 5 minutes while allowing rich (14+ claims, >=20% primary)
+    investigations to scale naturally up to preset_max.
+    """
+    low = max(45.0, float(preset_min))
+    high = max(low, float(preset_max))
+    base = 180.0 + 12.0 * max(0, int(total_claims) - 8)
+    if base < float(preset_target) and int(total_claims) >= 12:
+        base = float(preset_target)
+    base = max(low, min(high, base))
+    if int(total_claims) < 10:
+        base = min(base, max(low, 195.0))
+    if float(verified_primary_ratio) < 0.20:
+        base = min(base, 240.0)
+    return round(float(base), 1)
+
+
 def estimate_calibrated_speech_duration(
     sentence: str,
     market: Optional[str] = None,
