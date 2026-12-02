@@ -3211,6 +3211,7 @@ def run(ctx: RunContext) -> StageArtifact:
         else:
             s03_strict_no_fallback = bool(getattr(llm_cfg, "s03_strict_no_fallback", True))
         s03_timeout = float(os.getenv("S03_TIMEOUT_SEC") or getattr(llm_cfg, "s03_timeout_sec", None) or 240.0)
+        s03_max_tokens_cfg = int(os.getenv("S03_MAX_TOKENS") or getattr(llm_cfg, "s03_max_tokens", None) or 16000)
 
         if not ctx.dry_run and not system_prompt and s03_strict_no_fallback:
             raise GateError(
@@ -3225,6 +3226,7 @@ def run(ctx: RunContext) -> StageArtifact:
 
                 gateway = get_global_gateway()
                 gateway.begin_stage_telemetry()
+                s03_max_tokens = min(s03_max_tokens_cfg, gateway.get_output_reservation(s03_model))
                 ledger_for_prompt = [c.model_dump() for c in evidence_ledger]
                 user_prompt = (
                     f"Target Market: {market}\n"
@@ -3767,7 +3769,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     prompt=user_prompt,
                     model=s03_model,
                     system_prompt=system_prompt,
-                    max_tokens=7500,
+                    max_tokens=s03_max_tokens,
                     temperature=0.3,
                     timeout=s03_timeout,
                     fallback=None if s03_strict_no_fallback else "claude-sonnet-5-5",
@@ -3902,7 +3904,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         prompt=repair_prompt,
                         model=retry_model,
                         system_prompt=system_prompt,
-                        max_tokens=7500,
+                        max_tokens=s03_max_tokens,
                         temperature=0.35 if (not units_ok or not dur_ok) else 0.2,
                         timeout=s03_timeout,
                         fallback=retry_fallback,

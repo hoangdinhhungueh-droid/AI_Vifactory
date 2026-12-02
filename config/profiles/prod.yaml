@@ -32,6 +32,8 @@ llm:
   s03_script_model: "claude-opus-5-5"
   s03_strict_no_fallback: true
   s03_timeout_sec: 240.0
+  s03_max_tokens: 16000
   s04_critic_model: "gpt-6.2-astra"
   s04_critic_fallback: "gpt-6-astra"
   s04_timeout_sec: 180.0
+  s04_max_tokens: 7500

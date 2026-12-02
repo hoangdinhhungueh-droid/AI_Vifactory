@@ -469,6 +469,7 @@ class ModelGateway:
                 full_content: List[str] = []
                 full_reasoning: List[str] = []
                 total_tokens = 0
+                finish_reason: Optional[str] = None
                 timeout_config = httpx.Timeout(timeout=timeout, connect=30.0, read=timeout, write=30.0, pool=30.0)
 
                 with httpx.Client(timeout=timeout_config, proxy=attempt_proxy) as client:
@@ -494,6 +495,8 @@ class ModelGateway:
                                     data = json.loads(data_str)
                                     choices = data.get("choices", [])
                                     if choices:
+                                        if choices[0].get("finish_reason"):
+                                            finish_reason = str(choices[0]["finish_reason"])
                                         delta_obj = choices[0].get("delta", {})
                                         delta_text = delta_obj.get("content", "")
                                         if delta_text:
@@ -512,6 +515,11 @@ class ModelGateway:
                                     logger.debug(f"[GATEWAY] Stream parse error: {e}")
 
                 result = "".join(full_content)
+                if finish_reason == "length":
+                    logger.warning(
+                        f"[GATEWAY] Model '{model}' hit finish_reason='length' "
+                        f"(content_len={len(result)}, reasoning_len={len(''.join(full_reasoning))}, max_tokens={max_tokens})."
+                    )
                 if not result.strip() and full_reasoning:
                     result = "".join(full_reasoning)
                 if not result.strip():

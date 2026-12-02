@@ -857,11 +857,13 @@ def run(ctx: RunContext) -> StageArtifact:
                     else:
                         s04_fallback = getattr(llm_cfg_s04, "s04_critic_fallback", "gpt-6-astra")
                     s04_timeout = float(os.getenv("S04_TIMEOUT_SEC") or getattr(llm_cfg_s04, "s04_timeout_sec", None) or 180.0)
+                    s04_max_tokens_cfg = int(os.getenv("S04_MAX_TOKENS") or getattr(llm_cfg_s04, "s04_max_tokens", None) or 7500)
+                    s04_max_tokens = min(s04_max_tokens_cfg, gateway.get_output_reservation(s04_model))
                     raw_resp = gateway.call_llm(
                         prompt=user_prompt,
                         model=s04_model,
                         system_prompt=system_prompt,
-                        max_tokens=5000,
+                        max_tokens=s04_max_tokens,
                         temperature=0.2,
                         timeout=s04_timeout,
                         fallback=s04_fallback,
@@ -877,11 +879,12 @@ def run(ctx: RunContext) -> StageArtifact:
                     if not isinstance(parsed_critic, dict) or "verdict" not in parsed_critic:
                         retry_s04_model = s04_fallback or s04_model
                         retry_s04_fb = s04_model if s04_fallback else None
+                        retry_s04_max_tokens = min(s04_max_tokens_cfg, gateway.get_output_reservation(retry_s04_model))
                         raw_resp_retry = gateway.call_llm(
                             prompt=user_prompt,
                             model=retry_s04_model,
                             system_prompt=system_prompt,
-                            max_tokens=5000,
+                            max_tokens=retry_s04_max_tokens,
                             temperature=0.1,
                             timeout=s04_timeout,
                             fallback=retry_s04_fb,

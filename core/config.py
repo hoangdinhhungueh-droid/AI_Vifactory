@@ -57,9 +57,11 @@ class LLMConfig(BaseModel):
     s03_script_model: str = "claude-opus-5-5"
     s03_strict_no_fallback: bool = True
     s03_timeout_sec: float = 240.0
+    s03_max_tokens: int = 16000
     s04_critic_model: str = "gpt-6.2-astra"
     s04_critic_fallback: Optional[str] = "gpt-6-astra"
     s04_timeout_sec: float = 180.0
+    s04_max_tokens: int = 7500
 
 
 class PipelineConfig(BaseModel):
