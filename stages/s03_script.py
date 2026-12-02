@@ -2706,20 +2706,25 @@ def run(ctx: RunContext) -> StageArtifact:
                         for c in ln.claim_ids:
                             seen_b5_cids.add(c)
                     _deduped_b5.append(ln)
-                _warn_tokens = ("빈틈", "경고", "남겨진", "loophole", "warning", "remain", "歪み", "残された", "hổng", "bỏ ngỏ")
-                _has_warn = any(any(wt in ln.text for wt in _warn_tokens) for ln in _deduped_b5)
+                _warn_tokens = (
+                    "빈틈", "경고", "남겨진", "구독", "추적",
+                    "loophole", "warning", "remain", "subscribe", "follow",
+                    "歪み", "残された", "登録", "続報",
+                    "hổng", "bỏ ngỏ", "đăng ký", "theo dõi",
+                )
+                _has_warn = any(any(wt in ln.text.lower() for wt in _warn_tokens) for ln in _deduped_b5)
                 if not _has_warn:
                     _living_warning_by_market = {
-                        "EN": "The core accountability question remains open.",
-                        "KR": "남겨진 질문은 아직 풀리지 않았습니다.",
-                        "JA": "残された疑問はなお未解決のままです。",
-                        "VN": "Câu hỏi cốt lõi vẫn còn bỏ ngỏ.",
+                        "EN": "Follow how oversight closes this loophole next—subscribe to stay updated on every investigation.",
+                        "KR": "제도적 빈틈과 후속 대응이 어떻게 이어지는지 끝까지 추적합니다. 구독을 눌러 다음 심층 분석을 함께 확인해 주세요.",
+                        "JA": "制度の隙間と今後の対応を引き続き追います。チャンネル登録で続報をご確認ください。",
+                        "VN": "Chúng tôi sẽ tiếp tục theo dõi lỗ hổng này và các động thái tiếp theo — đăng ký kênh để không bỏ lỡ kỳ phân tích mới nhất.",
                     }
                     _deduped_b5.append(StorySceneLine(
                         line_id="B5_L_warn",
                         text=_living_warning_by_market.get(market, _living_warning_by_market["EN"]),
                         claim_ids=[],
-                        visual_hook="living_warning",
+                        visual_hook="stop_motion_hit",
                     ))
                 for idx_b5, ln_b5 in enumerate(_deduped_b5, start=1):
                     ln_b5.line_id = f"B5_L{idx_b5:02d}"
@@ -3197,7 +3202,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "   Include a grounded date anchor (e.g. '2026년 11월 30일 보도') clearly preserving the exact event vs report date.\n"
                         "2. HIGH-CTR TITLE & STAKES-FIRST HOOK (0-20s):\n"
                         "   - TITLE: Return a compelling YouTube documentary 'title' field combining concrete numbers/time stakes + em-dash contrast ('—') or tangible artifact anchor (e.g. '출석부'). STRICTLY FORBID weak ambiguous question endings ('~일까?', '~인가?', '~일까요?').\n"
-                        f"   - PACING BUDGET: Total {int(round(target_run_s * 4.7 * 0.90))}-{u_max} spoken Hangul+numeral syllables across 19-24 lines (~{target_run_s:.0f}s target matching ledger depth; NEVER pad thin ledgers with filler). Beat 1 (B1_hook) MUST have ONLY 3 crisp lines totaling 85-105 syllables (~17-22s) citing ONLY verified_primary, official_regulation, or corroborated_secondary claim_ids (NEVER put unverified_secondary / unconfirmed_claim inside B1_hook!).\n"
+                        f"   - PACING BUDGET: Total {int(round(target_run_s * 4.7 * 0.90))}-{u_max} spoken Hangul+numeral syllables across 19-24 lines (~{target_run_s:.0f}s target matching ledger depth; NEVER pad thin ledgers with filler). Beat 1 (B1_hook) MUST have ONLY 3 crisp lines totaling 78-95 syllables (~16-19s) citing ONLY verified_primary, official_regulation, or corroborated_secondary claim_ids (NEVER put unverified_secondary / unconfirmed_claim inside B1_hook!).\n"
                         "   - ZERO OUTLET-NAME SPAM IN HOOK: NEVER start B1_L01, B1_L02, or B1_L03 with a press outlet name (FORBIDDEN: '와이티엔은 ...', '서울경제티브이 보도의...'). Open IMMEDIATELY with concrete human stakes, exact numbers, or a sharp viewer question ('자정에 직원 약 400명을 부른다면, 그 시간은 누구의 근로시간입니까?'), keeping reported attribution cleanly mid-sentence without double hedging ('것인 것으로 전해졌습니다' FORBIDDEN).\n"
                         "3. STRICT ATTRIBUTION SPECIFICITY & ANTI-DISCLAIMER RHYTHM (Gate 3 + Gate 15):\n"
                         "   - Name the reporting outlet (source_name) ONCE when introducing each new press/secondary claim in B2-B4; NEVER repeat '<매체명>의 확인되지 않은 초기 보도' and '<매체명>의 미확인 보도' across consecutive lines or stack 3+ consecutive unverified disclaimer lines (fold multiple unverified points from one outlet cleanly or alternate with crisp narrative/case facts).\n"
