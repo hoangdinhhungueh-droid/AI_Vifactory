@@ -1232,6 +1232,7 @@ def run(ctx: RunContext) -> StageArtifact:
         _generic_entity_stop = {
             "지시", "부당지원", "조사", "의혹", "보도", "사건", "논란", "발표",
             "검토", "제시", "기준", "기록", "집계", "체택", "증인", "채택",
+            "요구", "촉구", "제기", "확인", "적용", "지적",
             "order", "report", "investigation", "allegation", "review", "claim",
         }
         _kr_particle_suffixes = ("에도", "에서도", "에서는", "으로는", "에는", "부터", "까지", "라며", "했다", "됐다")

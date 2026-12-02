@@ -290,6 +290,19 @@ _COMPLAINT_SIGNAL_RE = re.compile(
     re.IGNORECASE,
 )
 
+_INVESTIGATIVE_REVIEW_RE = re.compile(
+    r"(?:근로감독|특별근로감독|감독관|조사\s*(?:착수|중|과정|에|를)|경위\s*파악|수사|내사|"
+    r"출석\s*기록|출퇴근\s*기록|기록을\s*검토|자료\s*검토|내부\s*소통|소통\s*자료|"
+    r"해당하는지\s*검토|위반\s*여부|괴롭힘|"
+    r"\binvestigation\b|\bprobe\b|\binquiry\b|\binspection\b|records\s+review|reviewing\s+records|examining\s+records)",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_LEGISLATIVE_BILL_RE = re.compile(
+    r"(?:법안|개정안|입법|법률안|시행령|조례|\bbill\b|\blegislation\b|draft\s+rule|法案|改正案|dự\s*luật|dự\s*thảo\s*luật)",
+    re.IGNORECASE,
+)
+
 
 def classify_claim_provenance(
     raw_claim: Dict[str, Any],
@@ -379,7 +392,7 @@ def classify_claim_provenance(
         "합의", "동의의결", "과징금 납부", "settled", "consent decree", "without admitting",
         "和解", "同意審決", "hòa giải", "thỏa thuận dàn xếp",
     ))
-    has_investigative_review = any(k in combined_low for k in (
+    has_investigative_review = bool(_INVESTIGATIVE_REVIEW_RE.search(combined_low)) or any(k in combined_low for k in (
         "근로감독", "조사 착수", "조사 중", "경위 파악", "수사", "내사", "검찰", "경찰",
         "출석기록을 검토", "소통자료", "해당하는지 검토", "위반 여부", "괴롭힘", "investigation", "probe", "inquiry", "inspection",
     ))
@@ -485,6 +498,9 @@ def classify_claim_provenance(
             procedural_status = "bill_proposed"
         else:
             procedural_status = "reported_event"
+
+    if procedural_status == "bill_proposed" and has_investigative_review and not _EXPLICIT_LEGISLATIVE_BILL_RE.search(combined_low):
+        procedural_status = "investigation"
 
     if source_type == "press" and (
         doc_type == "criminal_complaint"

@@ -469,3 +469,36 @@ def test_b5_closing_reflection_exempt_from_missing_claims_while_blocking_facts()
     # Same long reflective line in B3 body without claim_ids must NOT be exempted
     kr_body_long = "경영진의 의사결정 구조와 계열사 간 고용 관계가 실제로 어떻게 작동했는지 확인이 필요합니다."
     assert _is_editorial_pattern_interrupt({"line_id": "B3_L03"}, kr_body_long, market="KR") is False
+
+
+def test_investigative_records_review_not_classified_as_bill_proposed():
+    """Press reports covering labor investigation record reviews must normalize to 'investigation', never 'bill_proposed'."""
+    inv_claim = {
+        "claim_id": "C010",
+        "claim": "고용노동부 조사 과정에서 심야 참석 지시 여부를 확인하기 위해 내부 소통 기록과 출퇴근 기록을 검토한다는 보도가 나왔다",
+        "source_name": "Maeil Business Newspaper",
+        "source_url": "https://news.google.com/rss/articles/CBMiEXAMPLE123",
+        "source_type": "press",
+        "doc_type": "news_article",
+        "speaker": "reporter",
+        "procedural_status": "bill_proposed",
+        "verification_status": "corroborated_secondary",
+    }
+    prov = classify_claim_provenance(inv_claim, market="KR")
+    assert prov["procedural_status"] == "investigation"
+
+    ec = EvidenceClaim(**inv_claim)
+    assert ec.procedural_status == "investigation"
+
+    # Genuine legislative bill proposal must still remain bill_proposed
+    bill_claim = {
+        "claim_id": "C020",
+        "claim": "정부가 신규 근로기준법 개정안 입법예고와 법률안 발의를 추진하고 있다.",
+        "source_name": "고용노동부",
+        "source_url": "https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=12345",
+        "source_type": "gov",
+        "doc_type": "proposed_bill",
+        "speaker": "official",
+        "verification_status": "verified_primary",
+    }
+    assert classify_claim_provenance(bill_claim, market="KR")["procedural_status"] == "bill_proposed"

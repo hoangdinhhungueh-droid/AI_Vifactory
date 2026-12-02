@@ -165,6 +165,12 @@ class EvidenceClaim(BaseModel):
                     out["doc_type"] = "news_article"
                 if str(out.get("speaker") or "").lower() in ("plaintiff", "complainant"):
                     out["speaker"] = "journalist"
+        if proc_status == "bill_proposed":
+            from app.services.story_provenance_engine import _EXPLICIT_LEGISLATIVE_BILL_RE, _INVESTIGATIVE_REVIEW_RE
+            claim_txt_p = str(out.get("claim") or "")
+            if _INVESTIGATIVE_REVIEW_RE.search(claim_txt_p) and not _EXPLICIT_LEGISLATIVE_BILL_RE.search(claim_txt_p):
+                proc_status = "investigation"
+                out["procedural_status"] = "investigation"
         conf_supplied = "confidence" in out and out.get("confidence") is not None
         ver_supplied = "verification_status" in out and out.get("verification_status") is not None
         is_rss = is_rss_or_aggregator_url(src_url)
