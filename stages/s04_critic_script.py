@@ -858,6 +858,11 @@ def run(ctx: RunContext) -> StageArtifact:
                         s04_fallback = getattr(llm_cfg_s04, "s04_critic_fallback", "gpt-6-astra")
                     s04_timeout = float(os.getenv("S04_TIMEOUT_SEC") or getattr(llm_cfg_s04, "s04_timeout_sec", None) or 180.0)
                     s04_max_tokens_cfg = int(os.getenv("S04_MAX_TOKENS") or getattr(llm_cfg_s04, "s04_max_tokens", None) or 7500)
+                    raw_s04_effort = os.getenv("S04_REASONING_EFFORT")
+                    if raw_s04_effort is not None:
+                        s04_reasoning_effort = None if raw_s04_effort.strip().lower() in ("", "none", "null") else raw_s04_effort.strip()
+                    else:
+                        s04_reasoning_effort = getattr(llm_cfg_s04, "s04_reasoning_effort", "low") or None
                     s04_max_tokens = min(s04_max_tokens_cfg, gateway.get_output_reservation(s04_model))
                     raw_resp = gateway.call_llm(
                         prompt=user_prompt,
@@ -867,6 +872,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         temperature=0.2,
                         timeout=s04_timeout,
                         fallback=s04_fallback,
+                        reasoning_effort=s04_reasoning_effort,
                     )
                     try:
                         parsed_critic = parse_llm_json(raw_resp)
@@ -888,6 +894,7 @@ def run(ctx: RunContext) -> StageArtifact:
                             temperature=0.1,
                             timeout=s04_timeout,
                             fallback=retry_s04_fb,
+                            reasoning_effort=s04_reasoning_effort,
                         )
                         parsed_critic = parse_llm_json(raw_resp_retry)
                         if isinstance(parsed_critic, list):

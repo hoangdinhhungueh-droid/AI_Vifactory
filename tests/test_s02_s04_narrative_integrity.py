@@ -609,10 +609,12 @@ def test_prod_llm_profile_and_frontier_gateway_registry():
     assert prod_cfg.llm.s03_strict_no_fallback is True
     assert prod_cfg.llm.s03_timeout_sec == 240.0
     assert prod_cfg.llm.s03_max_tokens == 24000
+    assert prod_cfg.llm.s03_reasoning_effort == "low"
     assert prod_cfg.llm.s04_critic_model == "gpt-6.2-astra"
     assert prod_cfg.llm.s04_critic_fallback == "gpt-6-astra"
     assert prod_cfg.llm.s04_timeout_sec == 180.0
     assert prod_cfg.llm.s04_max_tokens == 7500
+    assert prod_cfg.llm.s04_reasoning_effort == "low"
 
     min_cfg = load_profile("e2e_min")
     assert min_cfg.llm.s03_script_model == "claude-opus-5-5"

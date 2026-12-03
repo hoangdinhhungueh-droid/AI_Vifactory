@@ -278,7 +278,8 @@ class ModelGateway:
         max_tokens: int = 4000,
         temperature: float = 0.5,
         timeout: float = 60.0,
-        fallback: Optional[str] = None
+        fallback: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> str:
         """
         Call LLM with automatic fallback and cost tracking.
@@ -323,7 +324,8 @@ class ModelGateway:
                 system_prompt=system_prompt,
                 max_tokens=max_tokens,
                 temperature=temperature,
-                timeout=timeout
+                timeout=timeout,
+                reasoning_effort=reasoning_effort,
             )
             return response
 
@@ -348,7 +350,8 @@ class ModelGateway:
                         system_prompt=system_prompt,
                         max_tokens=max_tokens,
                         temperature=temperature,
-                        timeout=timeout
+                        timeout=timeout,
+                        reasoning_effort=reasoning_effort,
                     )
                     return response
 
@@ -370,7 +373,8 @@ class ModelGateway:
         max_tokens: int = 4096,
         temperature: float = 0.7,
         timeout: float = 120.0,
-        image_base64: Optional[str] = None
+        image_base64: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> str:
         """Call HHTech API (primary provider) with automatic retry on streaming ReadTimeout."""
         if not self.hhtech_key:
@@ -452,6 +456,8 @@ class ModelGateway:
         }
         if not model.startswith("kimi"):
             payload["temperature"] = temperature
+        if reasoning_effort:
+            payload["reasoning_effort"] = reasoning_effort
 
         max_retries = 3
         last_error = None
@@ -524,6 +530,12 @@ class ModelGateway:
                         raise ModelGatewayError(
                             f"Model '{model}' exhausted max_tokens={max_tokens} in reasoning with empty content (finish_reason='length')"
                         )
+                    _res_s = result.strip()
+                    if _res_s.startswith("{") and not _res_s.endswith("}") and not _res_s.endswith("```"):
+                        raise ModelGatewayError(
+                            f"Model '{model}' truncated JSON output at finish_reason='length' "
+                            f"(content_len={len(result)}, max_tokens={max_tokens})"
+                        )
                 if not result.strip() and full_reasoning:
                     result = "".join(full_reasoning)
                 if not result.strip():
@@ -572,7 +584,8 @@ class ModelGateway:
         system_prompt: Optional[str],
         max_tokens: int,
         temperature: float,
-        timeout: float
+        timeout: float,
+        reasoning_effort: Optional[str] = None,
     ) -> str:
         """Call fallback LLM provider. Routes to Anthropic direct if claude & key present, otherwise HHTech API."""
         if model.startswith("claude-") and self.anthropic_key:
@@ -591,7 +604,8 @@ class ModelGateway:
                 system_prompt=system_prompt,
                 max_tokens=max_tokens,
                 temperature=temperature,
-                timeout=timeout
+                timeout=timeout,
+                reasoning_effort=reasoning_effort,
             )
         elif model.startswith("claude-"):
             return self._call_anthropic(

@@ -3226,6 +3226,11 @@ def run(ctx: RunContext) -> StageArtifact:
             s03_strict_no_fallback = bool(getattr(llm_cfg, "s03_strict_no_fallback", True))
         s03_timeout = float(os.getenv("S03_TIMEOUT_SEC") or getattr(llm_cfg, "s03_timeout_sec", None) or 240.0)
         s03_max_tokens_cfg = int(os.getenv("S03_MAX_TOKENS") or getattr(llm_cfg, "s03_max_tokens", None) or 24000)
+        raw_s03_effort = os.getenv("S03_REASONING_EFFORT")
+        if raw_s03_effort is not None:
+            s03_reasoning_effort = None if raw_s03_effort.strip().lower() in ("", "none", "null") else raw_s03_effort.strip()
+        else:
+            s03_reasoning_effort = getattr(llm_cfg, "s03_reasoning_effort", "low") or None
 
         if not ctx.dry_run and not system_prompt and s03_strict_no_fallback:
             raise GateError(
@@ -3787,6 +3792,7 @@ def run(ctx: RunContext) -> StageArtifact:
                     temperature=0.3,
                     timeout=s03_timeout,
                     fallback=None if s03_strict_no_fallback else "claude-sonnet-5-5",
+                    reasoning_effort=s03_reasoning_effort,
                 )
                 try:
                     llm_beats = _parse_and_build_llm_beats(raw_response)
@@ -3922,6 +3928,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         temperature=0.35 if (not units_ok or not dur_ok) else 0.2,
                         timeout=s03_timeout,
                         fallback=retry_fallback,
+                        reasoning_effort=s03_reasoning_effort,
                     )
                     try:
                         llm_beats_retry = _parse_and_build_llm_beats(raw_retry)
