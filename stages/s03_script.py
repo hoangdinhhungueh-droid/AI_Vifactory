@@ -768,6 +768,20 @@ def _is_editorial_pattern_interrupt(ln_dict: Dict[str, Any], text_str: str, mark
         return False
     lid = str(ln_dict.get("line_id") or "").strip().upper()
     if lid.startswith("B5_"):
+        _b5_sub_cta_markers = (
+            "구독", "이 시리즈", "이 채널",
+            "subscribe", "follow this series", "this channel",
+            "チャンネル登録", "このシリーズ", "đăng ký", "theo dõi series",
+        )
+        _b5_hard_fact_markers = (
+            "보도됐", "전해졌", "판결", "벌금", "과태료", "공소", "선고",
+            "reportedly", "allegedly", "convicted", "sentenced", "fined",
+            "判決", "報じられ", "phán quyết",
+        )
+        if len(t) <= 180 and any(k in t.lower() for k in _b5_sub_cta_markers) and not any(
+            k in t.lower() for k in _b5_hard_fact_markers
+        ):
+            return True
         _b5_fact_markers = (
             "조사", "수사", "판결", "공소", "기소", "선고", "고발", "보도됐", "전해졌", "벌금", "과태료",
             "investigat", "ruling", "indict", "convicted", "sentenced", "fined", "reportedly", "allegedly",

@@ -462,6 +462,16 @@ def test_b5_closing_reflection_exempt_from_missing_claims_while_blocking_facts()
     en_reflect = "Whether corporate governance rules close that accountability gap remains the core question going forward."
     assert _is_editorial_pattern_interrupt({"line_id": "B5_L03"}, kr_reflect, market="KR") is True
     assert _is_editorial_pattern_interrupt({"line_id": "B5_L04"}, en_reflect, market="EN") is True
+    assert _is_editorial_pattern_interrupt(
+        {"line_id": "B5_L03"},
+        "이 채널은 조사 착수와 위법 확정 사이의 기록을 추적합니다. 구독으로 함께 확인해 주십시오.",
+        market="KR",
+    ) is True
+    assert _is_editorial_pattern_interrupt(
+        {"line_id": "B5_L03"},
+        "벌금 판결이 확정됐다고 전해졌습니다. 구독해 주세요.",
+        market="KR",
+    ) is False
 
     # Numeric or factual enforcement claims in B5 must NOT be exempted
     assert _is_editorial_pattern_interrupt({"line_id": "B5_L03"}, "2023년 대법원에서 벌금 판결이 확정됐습니다.", market="KR") is False
