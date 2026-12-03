@@ -797,6 +797,7 @@ def run(ctx: RunContext) -> StageArtifact:
         # ------------------------------------------------------------------
         det_duration_ok = bool(duration_ok)
         det_hook_ok = bool(hook_ok)
+        det_legal_ok = bool(legal_ok)
         llm_verdict = None
         llm_score = None
         llm_feedback: List[str] = []
@@ -925,6 +926,9 @@ def run(ctx: RunContext) -> StageArtifact:
                             continue
                         if det_hook_ok and g_name == "hook_within_20s":
                             if re.search(r"tts|실측|목표값|25초|25\s*sec|duration|measured|runtime", str(v.get("detail", "")), re.IGNORECASE):
+                                continue
+                        if det_legal_ok and lid.startswith("B1_") and g_name == "legal_language_matches_status":
+                            if re.search(r"outlet|source_name|매체명|출처를 특정|without naming|does not identify|unspecified report", str(v.get("detail", "")), re.IGNORECASE):
                                 continue
                         target_ln = all_lines_dict.get(lid)
                         if target_ln and _is_editorial_pattern_interrupt(target_ln, str(target_ln.get("text", "")), market=market):

@@ -645,3 +645,8 @@ def test_prod_llm_profile_and_frontier_gateway_registry():
         market="EN",
     )
     assert en_synth < 0.50
+
+    from pathlib import Path
+    s03_prompt_txt = Path("config/prompts/story_forensic/s03_script.md").read_text(encoding="utf-8")
+    assert "ALWAYS name the localized `source_name` outlet" in s03_prompt_txt
+    assert "Zero Factual Embroidery" in s03_prompt_txt
