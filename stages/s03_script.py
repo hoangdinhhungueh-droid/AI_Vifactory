@@ -465,7 +465,9 @@ def _soften_kr_reported_predicate(text: str, slot_idx: int = 0) -> str:
     # Never corrupt normative editorial questions/mandates or structural/analytical copulas into fake reported hearsay
     if re.search(r"(?:해야|야|가려야|따져야|지켜봐야|물어야|확인해야)\s*합니다\.?$", t):
         return t if t.endswith(".") else f"{t}."
-    if re.search(r"(?:가지|핵심|과제|쟁점|질문|이유|대목|지점|기준|요건|판단|문제|영역|구분|차이|결론|초점)입니다\.?$", t):
+    if re.search(r"(?:전해진|보도로|보도에서).*(?:입니다|였습니다)\.?$", t):
+        return t if t.endswith(".") else f"{t}."
+    if re.search(r"(?:가지|핵심|과제|쟁점|질문|이유|대목|지점|기준|요건|판단|문제|영역|구분|차이|결론|초점|보도|소식|전망|분석|요구|내용|지적|설명)(?:입니다|였습니다)\.?$", t):
         return t if t.endswith(".") else f"{t}."
     if re.search(r"(?:(?:수는|수)\s*없습니다|다릅니다)\.?$", t):
         return t if t.endswith(".") else f"{t}."
@@ -3279,19 +3281,19 @@ def run(ctx: RunContext) -> StageArtifact:
                         "   Include a grounded date anchor (e.g. '2026년 11월 30일 보도') clearly preserving the exact event vs report date.\n"
                         "2. HIGH-CTR TITLE & STAKES-FIRST HOOK (0-20s):\n"
                         "   - TITLE: Return a compelling YouTube documentary 'title' field combining concrete numbers/time stakes + em-dash contrast ('—') or tangible artifact anchor (e.g. '출석부'). STRICTLY FORBID weak ambiguous question endings ('~일까?', '~인가?', '~일까요?').\n"
-                        f"   - PACING BUDGET: Total {int(round(target_run_s * 4.7 * 0.90))}-{u_max} spoken Hangul+numeral syllables across 19-24 lines (~{target_run_s:.0f}s target matching ledger depth; NEVER pad thin ledgers with filler). Beat 1 (B1_hook) MUST have ONLY 3 crisp lines totaling 78-95 syllables (~16-19s) citing ONLY verified_primary, official_regulation, or corroborated_secondary claim_ids (NEVER put unverified_secondary / unconfirmed_claim inside B1_hook!).\n"
-                        "   - ZERO OUTLET-NAME SPAM IN HOOK: NEVER start B1_L01, B1_L02, or B1_L03 with a press outlet name (FORBIDDEN: '와이티엔은 ...', '서울경제티브이 보도의...'). Open IMMEDIATELY with concrete human stakes, exact numbers, or a sharp viewer question ('자정에 직원 약 400명을 부른다면, 그 시간은 누구의 근로시간입니까?'), keeping reported attribution cleanly mid-sentence without double hedging ('것인 것으로 전해졌습니다' FORBIDDEN).\n"
-                        "3. STRICT ATTRIBUTION SPECIFICITY & ANTI-DISCLAIMER RHYTHM (Gate 3 + Gate 15):\n"
-                        "   - In B2-B4, EVERY line citing a corroborated_secondary or unverified_secondary claim MUST explicitly name its localized Hangul outlet (source_name) ONCE inside the sentence (varying placement naturally mid-sentence or at sentence-end), NEVER omitting the outlet name in B2-B4.\n"
+                        f"   - PACING BUDGET: Target {int(round(target_run_s * 4.7 * 0.90))}-{u_max} spoken Hangul+numeral syllables across 19-24 lines (~{target_run_s:.0f}s, aiming for 1,000-1,200 syllables on Attempt 1 by giving EACH ledger claim ONE rich single sentence carrying its exact date, actors, and metrics — NEVER split one claim across two lines or duplicate any claim_id in B2-B5 to stretch length). Beat 1 (B1_hook) MUST have ONLY 3 crisp lines totaling 78-95 syllables (~16-19s) citing ONLY verified_primary, official_regulation, or corroborated_secondary claim_ids (NEVER put unverified_secondary / unconfirmed_claim inside B1_hook!).\n"
+                        "   - ZERO OUTLET-NAME SPAM IN HOOK: NEVER start B1_L01, B1_L02, or B1_L03 with a press outlet name (FORBIDDEN: '와이티엔은 ...', '서울경제티브이 보도의...'). Open IMMEDIATELY with concrete human stakes, exact numbers, or a sharp viewer question ('자정에 직원 약 400명을 부른다면, 그 시간은 누구의 근로시간입니까?'), keeping reported attribution cleanly mid-sentence or predicate-end without double hedging ('것인 것으로 전해졌습니다' FORBIDDEN).\n"
+                        "3. STRICT SINGLE-SENTENCE ATTRIBUTION & ANTI-DISCLAIMER RHYTHM (Gate 3 + Gate 15):\n"
+                        "   - In B2-B4, EVERY line citing a corroborated_secondary or unverified_secondary claim MUST weave its localized Hangul outlet (source_name) and qualifier INTO THE SAME SINGLE SENTENCE AT THE POINT OF CLAIM (e.g. '<매체명> 보도에 따르면, ...', '<매체명>의 확인되지 않은 초기 보도에 따르면, ...', '<매체명>의 미확인 보도에서는 ...'). NEVER split into two sentences where sentence 1 states a secondary/unverified claim as a bare fact ('~했습니다.') and sentence 2 appends the outlet!\n"
                         "   - NEVER repeat '<매체명>의 확인되지 않은 초기 보도' and '<매체명>의 미확인 보도' across consecutive lines or stack 3+ consecutive unverified disclaimer lines (fold multiple points from one outlet cleanly or alternate with corroborated facts).\n"
-                        "   - For claims with credibility_tier='unconfirmed_claim' (RSS snippets) in B2-B4: ALWAYS combine the localized <매체명> with preliminary/unconfirmed framing ('<매체명>의 확인되지 않은 초기 보도에 따르면', '<매체명>의 미확인 보도에서는'), NEVER omitting <매체명> and NEVER calling them '언론사 취재 결과' or '감독 당국의 조사'.\n"
+                        "   - For claims with credibility_tier='unconfirmed_claim' (RSS snippets) in B2-B4: ALWAYS combine the localized <매체명> with preliminary/unconfirmed framing right where the claim is stated, NEVER omitting <매체명> and NEVER calling them '언론사 취재 결과' or '감독 당국의 조사'.\n"
                         "   - For credibility_tier='official_regulation' / statutes: Attribute to the statute or official portal ('국가법령정보센터에 실린...', '공식 발표 자료에 따르면'). Keep pure statute lines short (NO consecutive 2-line repetition of the same article title).\n"
                         "   - Distinguish 'court_judgment' (법원 확정 판결에 따르면) vs 'indictment' (검찰 공소장에 따르면) vs 'criminal_complaint' (고발장·소장에 따르면).\n"
                         "4. ANTI-REPETITIVE FILLER & COMPACT HIGH-RETENTION TRANSITIONS (Gate 5):\n"
                         "   - Put the sharpest verified market/case tension early cleanly; alternate between reported facts and crisp structural contrast lines.\n"
                         "   - Include 2-3 short, distinct, CASE-SPECIFIC tactile transitions across B2-B4 (max 1 per beat, visual_hook='pattern_interrupt' or 'grease_pencil', NO claim_ids). FORBID generic clichés like '경고는 무시됐습니다.', '위험은 은폐됐습니다.'.\n"
                         "5. STRICT CAUSAL DISCIPLINE, ZERO FACTUAL EMBROIDERY & SOFTENED PREDICATES (Rule 130):\n"
-                        "   - Every line carrying claim_ids MUST contain ONLY verifiable facts explicitly present in the cited claim(s): NEVER invent extra elapsed-year counts, metaphorical assertions, unstated investigation stages, or categorical statutory verdicts ('위법입니다') on factual lines.\n"
+                        "   - Every line carrying claim_ids MUST contain ONLY verifiable facts explicitly present in the cited claim(s): NEVER invent extra elapsed-year counts, metaphorical assertions, proof upgrades ('가릴 물증'), causal-response leaps ('시장 반응'), unstated investigation stages, or categorical statutory verdicts ('위법입니다') on factual lines.\n"
                         "   - Preserve exact ledger roles (e.g. witness vs defendant) and never assert macro causal leaps unless a cited claim proves that consequence.\n"
                         "   - Use softened reported verbs for analytical findings/allegations ('~라는 분석입니다', '~로 전해졌습니다'), NEVER definitive past tense ('~했습니다') on contested conduct.\n"
                         "   - NEVER double a reporting lead with an active reporting verb in the same sentence.\n"

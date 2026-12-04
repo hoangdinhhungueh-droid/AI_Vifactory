@@ -648,5 +648,11 @@ def test_prod_llm_profile_and_frontier_gateway_registry():
 
     from pathlib import Path
     s03_prompt_txt = Path("config/prompts/story_forensic/s03_script.md").read_text(encoding="utf-8")
-    assert "ALWAYS name the localized `source_name` outlet" in s03_prompt_txt
+    assert "unified sentence at the point of claim" in s03_prompt_txt
     assert "Zero Factual Embroidery" in s03_prompt_txt
+
+    from stages.s03_script import _soften_kr_reported_predicate
+
+    copula_sample = "3년 뒤 회장에 취임했습니다. 한국경제 보도로 전해진 소식입니다."
+    assert _soften_kr_reported_predicate(copula_sample, 0) == copula_sample
+    assert "소식이었던 것으로 전해졌습니다" not in _soften_kr_reported_predicate(copula_sample, 0)

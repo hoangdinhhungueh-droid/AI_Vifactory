@@ -18,7 +18,11 @@ Audit the S03 script against the verified `evidence_ledger`.
 12. `anti_stage_direction_gate`: Narration `text` MUST be 100% pure spoken TTS copy and MUST NEVER leak physical desk/camera stage directions aloud (e.g., `"종이 명패를 뒤집습니다."`, `"근태 카드를 놓습니다."`, `"On the desk, flip the nameplate."`). Physical papercut visual cues belong in `stage_direction` / `visual_hook`, never spoken aloud.
 13. `narrative_case_balance_gate`: For full-length scripts (`>= 6` ledger claims), reject dry statutory textbook lectures (`statute` claims `> 35%` of ledger or spoken lines, `>= 4` consecutive statute-only lines, or `< 2` chronological non-statute case events) and verify tangible visualizable story progression across Beats 2–5 via concrete actors, events, `stage_direction`, and `visual_hook` (do NOT require spoken stage directions in narration `text`).
 14. `spoken_redundancy_gate`: Do not repeat Beat 1/3 claims near-verbatim in Beat 5, and do not over-recycle the same `claim_id` (`>= 3` B2–B4 citations) or paraphrase the same clause across Beats 3–4.
-15. `watchability_hook_gate`: Reject Beat 1 hooks (0–20s) that open `>= 2` lines with press outlet names instead of concrete stakes/numbers, reject 3+ consecutive unverified disclaimers or adjacent identical-outlet unverified pairs in `B2–B5`, and reject dead-end aporia endings (`"남겨진 질문은 아직 풀리지 않았습니다"`). Allow one non-factual channel/series subscribe close line at the end of Beat 5.
+15. `watchability_hook_gate`: Reject Beat 1 hooks (0–20s) that open `>= 2` lines with press outlet names instead of concrete stakes/numbers, reject 3+ consecutive unverified disclaimers or adjacent identical-outlet unverified pairs in `B2–B5`, and reject dead-end aporia endings (`"남겨진 질문은 아직 풀리지 않았습니다"`). Allow one non-factual viewer reflection/question and one non-factual channel/series subscribe close line at the end of Beat 5.
+
+## Severity Calibration
+- Reserve `verdict="fail"` strictly for genuine factual distortion, unverified elevation, missing/wrong legal-status or outlet attribution in `B2–B4`, language/entity leaks, or substantive claim repetition.
+- Do NOT fail `watchability_hook_gate` over an allowed non-factual Beat 5 rhetorical viewer question + channel/series subscribe close, and do NOT fail `legal_language_matches_status` on `B1_hook` for omitting outlet names when reported framing is preserved.
 
 ## Output Schema Requirements
 Produce pure valid JSON matching:
