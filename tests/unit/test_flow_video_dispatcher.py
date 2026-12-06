@@ -60,15 +60,18 @@ def test_get_seed_image_path_resolution(tmp_path):
 
 
 def test_fleet_profiles_integrity():
-    """Ensures active profiles are properly registered (excluding dropped pro acc_06)."""
-    for i in [1, 2, 3, 4, 5, 7]:
+    """Ensures active 6 Pro profiles are properly registered (excluding dropped pro acc_01 & acc_05)."""
+    for i in [2, 3, 4, 6, 7, 8]:
         acc_key = f"acc_{i:02d}"
         assert acc_key in PROFILES
         assert "email" in PROFILES[acc_key]
         assert "path" in PROFILES[acc_key]
-    assert "acc_06" not in PROFILES
-    assert "acc_06" in DISABLED_ACCOUNTS
-    assert "hết gói pro" in DISABLED_ACCOUNTS["acc_06"].lower()
+    assert PROFILES["acc_06"]["email"] == "untoldstoriesjp@gmail.com"
+    assert PROFILES["acc_08"]["email"] == "hoangdinhhung.mm@gmail.com"
+    assert "acc_05" in DISABLED_ACCOUNTS
+    assert "acc_01" not in PROFILES
+    assert "acc_01" in DISABLED_ACCOUNTS
+    assert "hết gói pro" in DISABLED_ACCOUNTS["acc_01"].lower()
 
 
 def test_chip_detection_scoped_selectors():
