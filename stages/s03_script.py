@@ -3356,6 +3356,38 @@ def run(ctx: RunContext) -> StageArtifact:
                     try:
                         fb_data = json.loads(feedback_file.read_text(encoding="utf-8"))
                         if fb_data.get("violations") or fb_data.get("feedback"):
+                            prior_s03_path = ctx.paths.stage_dir("s03_script") / "artifact.json"
+                            if prior_s03_path.is_file():
+                                try:
+                                    prior_art = json.loads(prior_s03_path.read_text(encoding="utf-8"))
+                                    prior_model = str((prior_art.get("provenance") or {}).get("model_name") or "")
+                                    prior_beats = prior_art.get("beats") or []
+                                    if prior_model == s03_model and len(prior_beats) == 5:
+                                        prior_snapshot = {
+                                            "title": prior_art.get("title", ""),
+                                            "beats": [
+                                                {
+                                                    "beat_id": b.get("beat_id", ""),
+                                                    "lines": [
+                                                        {
+                                                            "line_id": ln.get("line_id", ""),
+                                                            "text": ln.get("text", ""),
+                                                            "claim_ids": list(ln.get("claim_ids") or []),
+                                                            "visual_hook": ln.get("visual_hook", "stamp"),
+                                                        }
+                                                        for ln in (b.get("lines") or [])
+                                                    ],
+                                                }
+                                                for b in prior_beats
+                                            ],
+                                        }
+                                        user_prompt += (
+                                            "PRIOR S03 SCRIPT DRAFT TO SURGICALLY REVISE "
+                                            "(preserve unflagged lines, stay >= minimum spoken units, keep B1_hook <= 22.0s, and fix ONLY the flagged violations below):\n"
+                                            f"{json.dumps(prior_snapshot, ensure_ascii=False)}\n\n"
+                                        )
+                                except (OSError, json.JSONDecodeError) as _pa_err:
+                                    logger.debug(f"[S03_SCRIPT] Notice loading prior S03 artifact draft: {_pa_err}")
                             user_prompt += (
                                 "PRIOR S04 CRITIC AUDIT VIOLATIONS TO RESOLVE (FIX EVERY ITEM BELOW):\n"
                                 f"{json.dumps(fb_data, ensure_ascii=False, indent=2)}\n\n"
@@ -3929,6 +3961,10 @@ def run(ctx: RunContext) -> StageArtifact:
                         notes.append(
                             f"Beat 1 (B1_hook) duration is {ev_b1_dur:.1f}s (> 24.0s limit). Shorten B1_hook lines ONLY so total Beat 1 speech is 15-21s while keeping all B2-B5 lines intact."
                         )
+                    elif ev_b1_dur > 21.0:
+                        notes.append(
+                            f"Beat 1 (B1_hook) is already {ev_b1_dur:.1f}s (near the 24.0s ceiling): do NOT expand B1_hook while editing B2-B5."
+                        )
                     if len(beats_list) != 5:
                         notes.append(f"Must have exactly 5 beats (got {len(beats_list)}).")
                     if not ev_b1_ok and (ev_b1_dur_ok or ev_align.get("beat1_unverified_elevation") or not beats_list or len(beats_list[0][2]) < 3):
@@ -3949,7 +3985,7 @@ def run(ctx: RunContext) -> StageArtifact:
 
                 retry_model = s03_model
                 retry_fallback = None if s03_strict_no_fallback else "claude-v4.1-flash"
-                for repair_round in range(1, 3):
+                for repair_round in range(1, 4):
                     if passed_pre:
                         break
                     repair_notes = _build_repair_notes(eval_res, llm_beats)
@@ -3978,11 +4014,11 @@ def run(ctx: RunContext) -> StageArtifact:
                             + json.dumps(draft_snapshot, ensure_ascii=False)
                         )
                     logger.warning(
-                        f"[S03_SCRIPT] LLM pre-check failed before repair round {repair_round}/2 ({'; '.join(repair_notes)}). Running surgical repair."
+                        f"[S03_SCRIPT] LLM pre-check failed before repair round {repair_round}/3 ({'; '.join(repair_notes)}). Running surgical repair."
                     )
                     repair_prompt = (
                         f"{user_prompt}{draft_block}\n\n"
-                        f"SELF-CORRECTION REQUIRED (Round {repair_round}/2) — FIX ALL ISSUES BELOW IN YOUR JSON OUTPUT:\n- "
+                        f"SELF-CORRECTION REQUIRED (Round {repair_round}/3) — FIX ALL ISSUES BELOW IN YOUR JSON OUTPUT:\n- "
                         + "\n- ".join(repair_notes)
                         + "\nReturn ONLY corrected valid JSON starting with { and ending with }."
                     )
@@ -4001,7 +4037,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         llm_beats_retry = _auto_repair_beats(llm_beats_retry)
                         retry_title = _extract_valid_llm_title(raw_retry, market, cand_title)
                     except ValueError as _parse_err2:
-                        logger.warning(f"[S03_SCRIPT] Repair round {repair_round}/2 JSON parsing issue ({retry_model}): {_parse_err2}")
+                        logger.warning(f"[S03_SCRIPT] Repair round {repair_round}/3 JSON parsing issue ({retry_model}): {_parse_err2}")
                         llm_beats_retry = []
                         retry_title = cand_title
                     eval_r = _eval_llm_beats(llm_beats_retry, cand_title_eval=retry_title)
