@@ -175,7 +175,10 @@ def run(ctx: RunContext) -> StageArtifact:
             if ctx.force:
                 disp_cmd.append("--force")
             logger.info(f"[s07_image_gen] Dispatching Google Flow Nano Banana 2 images: {' '.join(disp_cmd)}")
-            subprocess.run(disp_cmd, cwd=str(ctx.paths.repo_root), check=False, timeout=2400)
+            try:
+                subprocess.run(disp_cmd, cwd=str(ctx.paths.repo_root), check=False, timeout=5400)
+            except subprocess.TimeoutExpired as _disp_to_err:
+                logger.warning(f"[s07_image_gen] Flow image dispatcher hit 5400s timeout; preserving generated PNGs for resume: {_disp_to_err}")
 
     for sc in scenes:
         sc_id = sc.get("scene_id", "SCENE_01")
