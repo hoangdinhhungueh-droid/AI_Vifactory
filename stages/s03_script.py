@@ -3845,85 +3845,147 @@ def run(ctx: RunContext) -> StageArtifact:
                 if passed_pre and len(evidence_raw) >= 8 and (w_sum1.get("title_weak_ending") or not w_sum1.get("b5_has_sub_or_series_close")):
                     passed_pre = False
 
-                if not passed_pre:
-                    repair_notes: List[str] = []
-                    if eval_res["has_filler"]:
-                        repair_notes.append("Repetitive attribution disclaimers or repetitive sentence openings detected. Vary sentence beginnings and qualify assertions naturally in sentence predicates (~한 것으로 보도됐습니다 / ~한 것으로 전해졌습니다).")
-                    if eval_res["missing_claim_lines"]:
-                        repair_notes.append(f"Non-interrupt factual line(s) {eval_res['missing_claim_lines'][:3]} are missing claim_ids; anchor every factual line (including B1_L03) to valid claim_ids from the ledger.")
-                    if not eval_res["double_hedging_ok"]:
-                        repair_notes.append(f"Stacked/consecutive qualifier prefixes detected: {eval_res['double_hedging_issues'][:3]}. Keep ONLY ONE clean attribution prefix per sentence.")
-                    if eval_res["has_b1_b5_redundancy"]:
-                        repair_notes.append("Do NOT repeat Beat 1 claims in Beat 5. Beat 5 must focus on ongoing reform, systemic consequences, and living warning.")
-                    if not eval_res["audit_speak_ok"]:
-                        repair_notes.append(f"Remove internal audit/missing-document disclaimers from spoken lines: {eval_res['audit_speak_issues'][:3]}")
-                    if not eval_res["stage_dir_ok"]:
-                        repair_notes.append(f"Remove non-spoken physical prop/desk stage directions from 'text' and place them into 'stage_direction' instead: {eval_res['stage_dir_issues'][:3]}")
-                    if not eval_res["within_red_ok"]:
-                        used_cids = {cid for _, _, lns in llm_beats for ln in lns for cid in (ln.claim_ids or [])}
+                def _is_soft_accepted(ev: Dict[str, Any], beats_len: int) -> bool:
+                    ok = bool(ev["passed"]) or (
+                        beats_len == 5
+                        and ev["b1_ok"]
+                        and ev["lang_ok"]
+                        and ev["ent_ok"]
+                        and ev["dur_ok"]
+                        and not ev["has_b1_b5_redundancy"]
+                        and not ev["missing_claim_lines"]
+                        and ev["double_hedging_ok"]
+                        and ev["audit_speak_ok"]
+                        and ev["stage_dir_ok"]
+                        and ev["within_red_ok"]
+                        and ev["narrative_balance_ok"]
+                        and ev["watchability_ok"]
+                        and len(ev["qual_issues"]) <= 2
+                        and bool(ev["align_res"].get("coverage_ok"))
+                    )
+                    w_sum = ev.get("watchability_summary", {})
+                    if ok and len(evidence_raw) >= 8 and (w_sum.get("title_weak_ending") or not w_sum.get("b5_has_sub_or_series_close")):
+                        ok = False
+                    return ok
+
+                def _build_repair_notes(ev: Dict[str, Any], beats_list: List[Tuple[str, float, List[StorySceneLine]]]) -> List[str]:
+                    notes: List[str] = []
+                    ev_ct = ev["cand_timing"]
+                    ev_dur = ev["cand_dur"]
+                    ev_b1_dur = ev["b1_dur"]
+                    ev_b1_dur_ok = ev["b1_dur_ok"]
+                    ev_units_ok = ev["units_ok"]
+                    ev_dur_ok = ev["dur_ok"]
+                    ev_b1_ok = ev["b1_ok"]
+                    ev_align = ev["align_res"]
+                    ev_w_sum = ev.get("watchability_summary", {})
+                    if ev["has_filler"]:
+                        notes.append("Repetitive attribution disclaimers or repetitive sentence openings detected. Vary sentence beginnings and qualify assertions naturally in sentence predicates (~한 것으로 보도됐습니다 / ~한 것으로 전해졌습니다).")
+                    if ev["missing_claim_lines"]:
+                        notes.append(f"Non-interrupt factual line(s) {ev['missing_claim_lines'][:3]} are missing claim_ids; anchor every factual line (including B1_L03) to valid claim_ids from the ledger.")
+                    if not ev["double_hedging_ok"]:
+                        notes.append(f"Stacked/consecutive qualifier prefixes detected: {ev['double_hedging_issues'][:3]}. Keep ONLY ONE clean attribution prefix per sentence.")
+                    if ev["has_b1_b5_redundancy"]:
+                        notes.append("Do NOT repeat Beat 1 claims in Beat 5. Beat 5 must focus on ongoing reform, systemic consequences, and living warning.")
+                    if not ev["audit_speak_ok"]:
+                        notes.append(f"Remove internal audit/missing-document disclaimers from spoken lines: {ev['audit_speak_issues'][:3]}")
+                    if not ev["stage_dir_ok"]:
+                        notes.append(f"Remove non-spoken physical prop/desk stage directions from 'text' and place them into 'stage_direction' instead: {ev['stage_dir_issues'][:3]}")
+                    if not ev["within_red_ok"]:
+                        used_cids = {cid for _, _, lns in beats_list for ln in lns for cid in (ln.claim_ids or [])}
                         unused_cids = [cid for cid in evidence_map.keys() if cid not in used_cids][:8]
-                        repair_notes.append(
+                        notes.append(
                             f"Eliminate over-recycled claims (>= 3 body lines or >= 4 total lines per claim) and redundant B3/B4 paraphrases: "
-                            f"{eval_res['within_red_issues'][:3]}. Instead weave in unused ledger claims: {unused_cids}"
+                            f"{ev['within_red_issues'][:3]}. Instead weave in unused ledger claims: {unused_cids}"
                         )
-                    if not eval_res["narrative_balance_ok"]:
-                        repair_notes.append(f"Too statute-heavy / non-narrative: {eval_res['narrative_balance_issues'][:3]}. Keep statute lines <= 30% and focus on case events & concrete visualizable facts.")
-                    if not eval_res["watchability_ok"]:
-                        repair_notes.append(f"CTR/Watchability failure: {eval_res['watchability_issues'][:3]}")
-                    if w_sum1.get("title_weak_ending"):
-                        repair_notes.append("Upgrade JSON 'title' to a punchy YouTube documentary headline with concrete numbers + contrast ('—'), removing weak question endings ('~일까?' / '~인가?').")
-                    if not w_sum1.get("b5_has_sub_or_series_close"):
-                        repair_notes.append("End B5_aftermath with ONE concise non-factual channel/series subscribe close (visual_hook='stop_motion_hit', claim_ids=[], ZERO digits, explicitly inviting '구독' / tracking the ongoing series).")
-                    if not dur_ok or not units_ok:
-                        if cand_timing["spoken_units"] < prompt_u_min or cand_dur < d_min:
-                            shortfall = max(1, prompt_u_min - int(cand_timing["spoken_units"]))
+                    if not ev["narrative_balance_ok"]:
+                        notes.append(f"Too statute-heavy / non-narrative: {ev['narrative_balance_issues'][:3]}. Keep statute lines <= 30% and focus on case events & concrete visualizable facts.")
+                    if not ev["watchability_ok"]:
+                        notes.append(f"CTR/Watchability failure: {ev['watchability_issues'][:3]}")
+                    if ev_w_sum.get("title_weak_ending"):
+                        notes.append("Upgrade JSON 'title' to a punchy YouTube documentary headline with concrete numbers + contrast ('—'), removing weak question endings ('~일까?' / '~인가?').")
+                    if not ev_w_sum.get("b5_has_sub_or_series_close"):
+                        notes.append("End B5_aftermath with ONE concise non-factual channel/series subscribe close (visual_hook='stop_motion_hit', claim_ids=[], ZERO digits, explicitly inviting '구독' / tracking the ongoing series).")
+                    if not ev_dur_ok or not ev_units_ok:
+                        if ev_ct["spoken_units"] < prompt_u_min or ev_dur < d_min:
+                            shortfall = max(1, prompt_u_min - int(ev_ct["spoken_units"]))
                             mid_target = int((prompt_u_min + u_max) // 2)
-                            repair_notes.append(
-                                f"TOO SHORT ({cand_dur:.1f}s / {cand_timing['spoken_units']} {cand_timing['unit_type']}, shortfall ~{shortfall} {cand_timing['unit_type']}): "
-                                f"MUST reach >= {prompt_u_min}-{u_max} {cand_timing['unit_type']} (target ~{mid_target}) and {d_min:.0f}-{d_max:.0f}s. "
-                                f"ADD 3-5 new substantive lines across B2_setup, B3_scheme, and B4_crack detailing distinct claims from the ledger cleanly (do NOT lengthen B1_hook)."
+                            notes.append(
+                                f"TOO SHORT ({ev_dur:.1f}s / {ev_ct['spoken_units']} {ev_ct['unit_type']}, shortfall ~{shortfall} {ev_ct['unit_type']}): "
+                                f"MUST reach >= {prompt_u_min}-{u_max} {ev_ct['unit_type']} (target ~{mid_target}) and {d_min:.0f}-{d_max:.0f}s. "
+                                f"ADD 1-3 rich single-sentence facts across B2_setup, B3_scheme, and B4_crack detailing unused claims cleanly (do NOT lengthen B1_hook)."
                             )
-                        elif cand_timing["spoken_units"] > u_max:
-                            excess = int(cand_timing["spoken_units"]) - u_max
-                            repair_notes.append(
-                                f"TOO LONG by {excess} {cand_timing['unit_type']}: trim redundant wording across B2-B5 to strictly {prompt_u_min}-{u_max} {cand_timing['unit_type']} ({d_min:.0f}-{d_max:.0f}s)."
+                        elif ev_ct["spoken_units"] > u_max:
+                            excess = int(ev_ct["spoken_units"]) - u_max
+                            notes.append(
+                                f"TOO LONG by {excess} {ev_ct['unit_type']}: trim redundant wording across B2-B5 to strictly {prompt_u_min}-{u_max} {ev_ct['unit_type']} ({d_min:.0f}-{d_max:.0f}s)."
                             )
                         else:
-                            repair_notes.append(
-                                f"Duration {cand_dur:.1f}s ({cand_timing['spoken_units']} {cand_timing['unit_type']}) is OUT OF BOUNDS: "
-                                f"MUST be strictly {d_min:.0f}-{d_max:.0f}s AND {prompt_u_min}-{u_max} {cand_timing['unit_type']}."
+                            notes.append(
+                                f"Duration {ev_dur:.1f}s ({ev_ct['spoken_units']} {ev_ct['unit_type']}) is OUT OF BOUNDS: "
+                                f"MUST be strictly {d_min:.0f}-{d_max:.0f}s AND {prompt_u_min}-{u_max} {ev_ct['unit_type']}."
                             )
-                    if not b1_dur_ok:
-                        repair_notes.append(
-                            f"Beat 1 (B1_hook) duration is {b1_dur:.1f}s (> 24.0s limit). Shorten Beat 1 lines so total Beat 1 speech is 15-21s."
+                    if not ev_b1_dur_ok:
+                        notes.append(
+                            f"Beat 1 (B1_hook) duration is {ev_b1_dur:.1f}s (> 24.0s limit). Shorten B1_hook lines ONLY so total Beat 1 speech is 15-21s while keeping all B2-B5 lines intact."
                         )
-                    if len(llm_beats) != 5:
-                        repair_notes.append(f"Must have exactly 5 beats (got {len(llm_beats)}).")
-                    if not b1_ok and (b1_dur_ok or align_res.get("beat1_unverified_elevation") or not llm_beats or len(llm_beats[0][2]) < 3):
-                        repair_notes.append("Beat 1 must have >=3 concise lines anchored strictly in verified_primary/corroborated_secondary claims.")
-                    if not lang_ok:
-                        repair_notes.append(f"Language purity issues: {lang_issues[:3]}")
-                    if not ent_ok:
-                        repair_notes.append(f"Entity appropriateness issues: {ent_issues[:3]}")
-                    if qual_issues:
-                        repair_notes.append(f"Legal/procedural qualifier mismatches: {qual_issues[:4]}")
-                    if not align_res.get("passed", False):
-                        repair_notes.append(
-                            f"Alignment issues: coverage={align_res.get('coverage_ratio', 0):.0%}, "
-                            f"missing={align_res.get('uncovered_claims', [])[:4]}, "
-                            f"mismatched={align_res.get('mismatched_lines', [])[:3]}"
+                    if len(beats_list) != 5:
+                        notes.append(f"Must have exactly 5 beats (got {len(beats_list)}).")
+                    if not ev_b1_ok and (ev_b1_dur_ok or ev_align.get("beat1_unverified_elevation") or not beats_list or len(beats_list[0][2]) < 3):
+                        notes.append("Beat 1 must have >=3 concise lines anchored strictly in verified_primary/corroborated_secondary claims.")
+                    if not ev["lang_ok"]:
+                        notes.append(f"Language purity issues: {ev['lang_issues'][:3]}")
+                    if not ev["ent_ok"]:
+                        notes.append(f"Entity appropriateness issues: {ev['ent_issues'][:3]}")
+                    if ev["qual_issues"]:
+                        notes.append(f"Legal/procedural qualifier mismatches: {ev['qual_issues'][:4]}")
+                    if not ev_align.get("passed", False):
+                        notes.append(
+                            f"Alignment issues: coverage={ev_align.get('coverage_ratio', 0):.0%}, "
+                            f"missing={ev_align.get('uncovered_claims', [])[:4]}, "
+                            f"mismatched={ev_align.get('mismatched_lines', [])[:3]}"
+                        )
+                    return notes
+
+                retry_model = s03_model
+                retry_fallback = None if s03_strict_no_fallback else "claude-v4.1-flash"
+                for repair_round in range(1, 3):
+                    if passed_pre:
+                        break
+                    repair_notes = _build_repair_notes(eval_res, llm_beats)
+                    draft_block = ""
+                    if len(llm_beats) == 5:
+                        draft_snapshot = {
+                            "title": cand_title,
+                            "beats": [
+                                {
+                                    "beat_id": b_id,
+                                    "lines": [
+                                        {
+                                            "line_id": ln.line_id,
+                                            "text": ln.text,
+                                            "claim_ids": list(ln.claim_ids or []),
+                                            "visual_hook": ln.visual_hook,
+                                        }
+                                        for ln in lns
+                                    ],
+                                }
+                                for b_id, _, lns in llm_beats
+                            ],
+                        }
+                        draft_block = (
+                            "\n\nPREVIOUS DRAFT TO EDIT SURGICALLY (keep all passing beats and lines intact; modify ONLY the flagged items below):\n"
+                            + json.dumps(draft_snapshot, ensure_ascii=False)
                         )
                     logger.warning(
-                        f"[S03_SCRIPT] Attempt 1 LLM pre-check failed ({'; '.join(repair_notes)}). Retrying once with targeted feedback."
+                        f"[S03_SCRIPT] LLM pre-check failed before repair round {repair_round}/2 ({'; '.join(repair_notes)}). Running surgical repair."
                     )
                     repair_prompt = (
-                        f"{user_prompt}\n\n"
-                        "SELF-CORRECTION REQUIRED — FIX ALL ISSUES BELOW IN YOUR JSON OUTPUT:\n- "
+                        f"{user_prompt}{draft_block}\n\n"
+                        f"SELF-CORRECTION REQUIRED (Round {repair_round}/2) — FIX ALL ISSUES BELOW IN YOUR JSON OUTPUT:\n- "
                         + "\n- ".join(repair_notes)
                         + "\nReturn ONLY corrected valid JSON starting with { and ending with }."
                     )
-                    retry_model = s03_model
-                    retry_fallback = None if s03_strict_no_fallback else "claude-v4.1-flash"
                     raw_retry = gateway.call_llm(
                         prompt=repair_prompt,
                         model=retry_model,
@@ -3939,29 +4001,24 @@ def run(ctx: RunContext) -> StageArtifact:
                         llm_beats_retry = _auto_repair_beats(llm_beats_retry)
                         retry_title = _extract_valid_llm_title(raw_retry, market, cand_title)
                     except ValueError as _parse_err2:
-                        logger.warning(f"[S03_SCRIPT] Attempt 2 JSON parsing issue ({retry_model}): {_parse_err2}")
+                        logger.warning(f"[S03_SCRIPT] Repair round {repair_round}/2 JSON parsing issue ({retry_model}): {_parse_err2}")
                         llm_beats_retry = []
                         retry_title = cand_title
                     eval_r = _eval_llm_beats(llm_beats_retry, cand_title_eval=retry_title)
-                    if eval_r["passed"] or (
-                        len(llm_beats_retry) == 5
-                        and eval_r["b1_ok"]
-                        and eval_r["lang_ok"]
-                        and eval_r["ent_ok"]
-                        and eval_r["dur_ok"]
-                        and not eval_r["has_b1_b5_redundancy"]
-                        and not eval_r["missing_claim_lines"]
-                        and eval_r["double_hedging_ok"]
-                        and eval_r["audit_speak_ok"]
-                        and eval_r["stage_dir_ok"]
-                        and eval_r["within_red_ok"]
-                        and eval_r["narrative_balance_ok"]
-                        and eval_r["watchability_ok"]
-                        and len(eval_r["qual_issues"]) <= 2
-                        and eval_r["align_res"].get("coverage_ok")
-                    ):
+                    if len(llm_beats_retry) == 5:
                         llm_beats = llm_beats_retry
                         cand_title = retry_title
+                        eval_res = eval_r
+                        cand_timing, cand_dur, b1_dur, b1_dur_ok, units_ok = (
+                            eval_r["cand_timing"], eval_r["cand_dur"], eval_r["b1_dur"], eval_r["b1_dur_ok"], eval_r["units_ok"]
+                        )
+                        lang_ok, lang_issues, ent_ok, ent_issues, qual_issues, b1_ok, dur_ok, align_res = (
+                            eval_r["lang_ok"], eval_r["lang_issues"], eval_r["ent_ok"], eval_r["ent_issues"], eval_r["qual_issues"], eval_r["b1_ok"], eval_r["dur_ok"], eval_r["align_res"]
+                        )
+                    if _is_soft_accepted(eval_r, len(llm_beats_retry)):
+                        llm_beats = llm_beats_retry
+                        cand_title = retry_title
+                        eval_res = eval_r
                         cand_timing, cand_dur, b1_dur, b1_dur_ok, units_ok = (
                             eval_r["cand_timing"], eval_r["cand_dur"], eval_r["b1_dur"], eval_r["b1_dur_ok"], eval_r["units_ok"]
                         )
@@ -3969,6 +4026,7 @@ def run(ctx: RunContext) -> StageArtifact:
                             eval_r["lang_ok"], eval_r["lang_issues"], eval_r["ent_ok"], eval_r["ent_issues"], eval_r["qual_issues"], eval_r["b1_ok"], eval_r["dur_ok"], eval_r["align_res"]
                         )
                         passed_pre = True
+                        break
 
                 if passed_pre:
                     raw_beats = llm_beats
@@ -3978,8 +4036,8 @@ def run(ctx: RunContext) -> StageArtifact:
                         f"{cand_timing['unit_type']}, est={cand_dur:.1f}s (B1={b1_dur:.1f}s), cov={align_res['coverage_ratio']:.0%}."
                     )
                 else:
-                    _d = locals().get("eval_r") or eval_res
-                    _b_len = len(locals().get("llm_beats_retry") or llm_beats)
+                    _d = eval_res
+                    _b_len = len(llm_beats)
                     _ct = _d["cand_timing"]
                     logger.warning(
                         f"[S03_SCRIPT] LLM output rejected by S03 quality pre-check after retry "
