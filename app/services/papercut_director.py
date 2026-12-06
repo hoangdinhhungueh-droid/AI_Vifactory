@@ -561,7 +561,7 @@ def direct_papercut_stopmotion_plan(
         from app.services.model_gateway import get_global_gateway
 
         gw = get_global_gateway()
-        gw.begin_stage_telemetry("s05_director_plan")
+        gw.begin_stage_telemetry()
         # [PAPERCUT-V3.1] Chunk size 3 + missing-beat recovery retry prevents 4th-item JSON cutoff fallback
         chunk_size = 3
         prev_continuity_motif = ""
