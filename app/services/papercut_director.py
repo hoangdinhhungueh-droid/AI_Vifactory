@@ -534,6 +534,11 @@ def direct_papercut_stopmotion_plan(
     max_duration_sec: Optional[float] = None,
     dry_run: bool = False,
     enable_stat_stamps: bool = False,
+    model: str = "claude-opus-5-5",
+    fallback_model: Optional[str] = "gpt-6.2-astra",
+    max_tokens: int = 16000,
+    timeout_sec: float = 180.0,
+    reasoning_effort: Optional[str] = "low",
 ) -> Dict[str, Any]:
     """Generates and validates a complete 2.5D multi-subject story papercut stop-motion plan (v3)."""
     beats = segment_transcript_into_beats(transcript_segments, max_duration_sec=max_duration_sec)
@@ -551,10 +556,12 @@ def direct_papercut_stopmotion_plan(
     ]
 
     raw_by_idx: Dict[int, Dict[str, Any]] = {}
+    llm_telemetry: Dict[str, Any] = {}
     if not dry_run:
         from app.services.model_gateway import get_global_gateway
 
         gw = get_global_gateway()
+        gw.begin_stage_telemetry("s05_director_plan")
         # [PAPERCUT-V3.1] Chunk size 3 + missing-beat recovery retry prevents 4th-item JSON cutoff fallback
         chunk_size = 3
         prev_continuity_motif = ""
@@ -581,10 +588,12 @@ def direct_papercut_stopmotion_plan(
             raw_reply = gw.call_llm(
                 prompt=json.dumps(user_payload, ensure_ascii=False, indent=2),
                 system_prompt=image_spec,
-                max_tokens=6000,
+                model=model,
+                max_tokens=max_tokens,
                 temperature=0.4,
-                timeout=120.0,
-                fallback="gpt-6.1-sol",
+                timeout=timeout_sec,
+                fallback=fallback_model,
+                reasoning_effort=reasoning_effort,
             )
             batch_items = _extract_scenes_json(raw_reply)
             valid_indices = {b["idx"] for b in batch_beats}
@@ -597,14 +606,17 @@ def direct_papercut_stopmotion_plan(
                 if item.get("continuity_motif"):
                     prev_continuity_motif = str(item.get("continuity_motif")).strip()
 
-        for start_i in range(0, len(beats), chunk_size):
-            _dispatch_batch(beats[start_i : start_i + chunk_size])
+        try:
+            for start_i in range(0, len(beats), chunk_size):
+                _dispatch_batch(beats[start_i : start_i + chunk_size])
 
-        missing_beats = [b for b in beats if b["idx"] not in raw_by_idx]
-        if missing_beats:
-            logger.info("[papercut_director] Recovering %d dropped beats via micro-batches of 2...", len(missing_beats))
-            for r_start in range(0, len(missing_beats), 2):
-                _dispatch_batch(missing_beats[r_start : r_start + 2])
+            missing_beats = [b for b in beats if b["idx"] not in raw_by_idx]
+            if missing_beats:
+                logger.info("[papercut_director] Recovering %d dropped beats via micro-batches of 2...", len(missing_beats))
+                for r_start in range(0, len(missing_beats), 2):
+                    _dispatch_batch(missing_beats[r_start : r_start + 2])
+        finally:
+            llm_telemetry = gw.end_stage_telemetry()
 
     directed_scenes: List[Dict[str, Any]] = []
     used_heroes: set[str] = set()
@@ -765,6 +777,7 @@ def direct_papercut_stopmotion_plan(
         "total_scenes": len(directed_scenes),
         "llm_directed_scenes": llm_directed_count,
         "fallback_scenes": fallback_count,
+        "llm_telemetry": llm_telemetry,
         "scenes": directed_scenes,
     }
     audit = audit_papercut_plan(plan)

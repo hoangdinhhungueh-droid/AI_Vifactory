@@ -64,6 +64,11 @@ class LLMConfig(BaseModel):
     s04_timeout_sec: float = 180.0
     s04_max_tokens: int = 7500
     s04_reasoning_effort: Optional[str] = "low"
+    s05_director_model: str = "claude-opus-5-5"
+    s05_director_fallback: Optional[str] = "gpt-6.2-astra"
+    s05_timeout_sec: float = 180.0
+    s05_max_tokens: int = 16000
+    s05_reasoning_effort: Optional[str] = "low"
 
 
 class PipelineConfig(BaseModel):

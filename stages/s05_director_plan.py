@@ -46,7 +46,7 @@ __all__ = [
     "FLOW_ACCOUNTS"
 ]
 
-FLOW_ACCOUNTS: List[str] = ["acc_01", "acc_02", "acc_03", "acc_04", "acc_05", "acc_07"]
+FLOW_ACCOUNTS: List[str] = ["acc_02", "acc_03", "acc_04", "acc_06", "acc_07", "acc_08"]
 
 CANONICAL_DOCUMENTARY_CAMERA_DIRECTIVES: List[str] = [
     "TOP_DOWN_TRACKING",
@@ -1052,6 +1052,13 @@ def _run_papercut_stopmotion_director(
         market_code = market or "EN"
 
     max_dur = getattr(ctx, "max_duration_sec", None)
+    llm_cfg = getattr(ctx.config, "llm", None) if ctx.config else None
+    s5_model = str(getattr(llm_cfg, "s05_director_model", "claude-opus-5-5") or "claude-opus-5-5")
+    s5_fallback = getattr(llm_cfg, "s05_director_fallback", "gpt-6.2-astra")
+    s5_max_tokens = int(getattr(llm_cfg, "s05_max_tokens", 16000) or 16000)
+    s5_timeout = float(getattr(llm_cfg, "s05_timeout_sec", 180.0) or 180.0)
+    s5_reasoning_effort = getattr(llm_cfg, "s05_reasoning_effort", "low")
+
     plan = direct_papercut_stopmotion_plan(
         run_id=ctx.run_id,
         transcript_segments=whisper_segs,
@@ -1061,6 +1068,11 @@ def _run_papercut_stopmotion_director(
         title=ep_title,
         max_duration_sec=float(max_dur) if max_dur else None,
         dry_run=bool(ctx.dry_run),
+        model=s5_model,
+        fallback_model=s5_fallback,
+        max_tokens=s5_max_tokens,
+        timeout_sec=s5_timeout,
+        reasoning_effort=s5_reasoning_effort,
     )
     exported = write_papercut_outputs(ctx.paths.root, plan)
 
@@ -1080,8 +1092,12 @@ def _run_papercut_stopmotion_director(
         "scenes": plan["scenes"],
         "audit": plan.get("audit"),
     }
+    tel = plan.get("llm_telemetry") or {}
     prov = Provenance(
         generator="stages.s05_director_plan.papercut_stopmotion",
+        model_name=tel.get("model_name") or (None if ctx.dry_run else s5_model),
+        cost_usd=float(tel.get("cost_usd", 0.0) or 0.0),
+        total_tokens=int(tel.get("total_tokens", 0) or 0),
         latency_sec=round(time.time() - start_ts, 2),
     )
     artifact = StageArtifact(
