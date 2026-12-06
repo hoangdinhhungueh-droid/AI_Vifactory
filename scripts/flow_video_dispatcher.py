@@ -37,7 +37,7 @@ IMAGE_PROFILE_DIR = Path(r"C:\Users\hunghd2\.gemini\browser_profile")
 
 # Danh sách tài khoản vô hiệu hóa / hết hạn Pro (Loại bỏ 100% khỏi vòng xoay để chống kẹt)
 DISABLED_ACCOUNTS = {
-    'acc_06': 'Hết gói Pro / Đã tắt khỏi vòng xoay để chống kẹt hệ thống',
+    'acc_01': 'Hết gói Pro (Free 50 credits/ngày) / Đã tắt khỏi vòng xoay Omni để chống lỗi',
     'acc_05': 'Bị rớt gói Pro / Đã tắt khỏi vòng xoay Omni để chống lỗi'
 }
 
@@ -129,11 +129,6 @@ def get_seed_image_path(episode_dir: Path, scene_id: str) -> Path:
     return episode_dir / "composite_seeds" / f"composite_{scene_id.lower()}.png"
 
 PROFILES = {
-    'acc_01': {
-        'path': (PROFILES_BASE_DIR / 'acc_01') if (PROFILES_BASE_DIR / 'acc_01').exists() else IMAGE_PROFILE_DIR,
-        'email': 'hoangdinhhung.ueh@gmail.com',
-        'name': 'Hưng Hoàng Đình'
-    },
     'acc_02': {
         'path': PROFILES_BASE_DIR / 'acc_02',
         'email': 'dinhhung111995@gmail.com',
@@ -154,19 +149,36 @@ PROFILES = {
         'email': 'untoldstorieskr@gmail.com',
         'name': 'Hưng Hoàng'
     },
+    'acc_06': {
+        'path': PROFILES_BASE_DIR / 'acc_06',
+        'email': 'untoldstoriesjp@gmail.com',
+        'name': 'Hung Hoang'
+    },
     'acc_07': {
         'path': PROFILES_BASE_DIR / 'acc_07',
         'email': 'hunghoangdinh090@gmail.com',
         'name': 'Hung Hoang Dinh'
+    },
+    'acc_08': {
+        'path': PROFILES_BASE_DIR / 'acc_08',
+        'email': 'hoangdinhhung.mm@gmail.com',
+        'name': 'Đình Hưng Hoàng'
     }
 }
 
 def dismiss_dialogs(page):
-    """Đóng các popup chào mừng, điều khoản nếu xuất hiện với khả năng tự cuộn mat-dialog."""
-    for _ in range(5):
+    """Đóng các popup chào mừng, điều khoản, carousel tính năng mới trên Google Flow."""
+    dlg_sel = "[role='dialog']:visible, [aria-modal='true']:visible, .cdk-overlay-pane:visible, mat-dialog-container:visible"
+    for attempt in range(10):
+        try:
+            if page.locator(dlg_sel).count() == 0 and page.locator(".cdk-overlay-backdrop:visible").count() == 0:
+                break
+        except Exception as _chk_err:
+            logger.debug(f"Dialog presence check notice: {_chk_err}")
+
         try:
             page.evaluate('''() => {
-                const el = document.querySelector('mat-dialog-container, [role="dialog"], .cdk-overlay-container');
+                const el = document.querySelector('mat-dialog-container, [role="dialog"], [aria-modal="true"], .cdk-overlay-container');
                 if (el) {
                     const scrollables = el.querySelectorAll('*');
                     for (let s of scrollables) {
@@ -179,44 +191,69 @@ def dismiss_dialogs(page):
         except Exception as _eval_err:
             logger.debug(f"Dismiss dialog evaluate notice: {_eval_err}")
 
-        # 1. Click forward arrow in onboarding carousel (e.g. 'A faster, easier-to-reach Flow Agent')
-        for arrow_sel in [
-            "[role='dialog'] button:has-text('arrow_forward')",
-            "[role='dialog'] button:has-text('east')",
-            "[role='dialog'] button:has(mat-icon:has-text('arrow_forward'))",
-            "[role='dialog'] button:has(mat-icon:has-text('east'))",
-            ".cdk-overlay-pane button:has-text('arrow_forward')",
-            ".cdk-overlay-pane button:has-text('east')",
-            ".cdk-overlay-pane button:has(mat-icon)",
-            "button:has-text('arrow_forward')",
-            "button:has-text('east')",
-        ]:
-            arrow = page.locator(arrow_sel).first
-            if arrow.count() > 0 and arrow.is_visible() and not arrow.is_disabled():
-                try:
-                    arrow.click(force=True)
-                    time.sleep(0.5)
-                except Exception as _a_err:
-                    logger.debug(f"Arrow click notice: {_a_err}")
+        clicked_any = False
 
-        # 2. Text-based buttons
+        # 1. Text-based action buttons scoped strictly inside visible dialogs/overlays
         for name in [
-            "Tiếp tục", "Continue", "Tiếp theo", "Next", "Get started", "Bắt đầu",
+            "Bắt đầu", "Get started", "Tiếp tục", "Continue", "Tiếp theo", "Next",
             "Accept", "Chấp nhận", "Got it", "Đã hiểu", "Hoàn tất", "Xong", "Done",
             "Dismiss", "Bỏ qua", "Close", "Đóng", "I agree", "Tôi đồng ý", "Allow",
             "Cho phép", "시작하기", "확인", "동의"
         ]:
-            btn = page.locator(f"[role='dialog'] button:has-text('{name}'), .cdk-overlay-pane button:has-text('{name}'), button:has-text('{name}')").first
-            if btn.count() > 0 and btn.is_visible() and not btn.first.is_disabled():
-                try:
-                    btn.first.click(force=True)
-                    time.sleep(1)
-                except Exception as _btn_err:
-                    logger.debug(f"Dismiss button click notice: {_btn_err}")
+            btn = page.locator(
+                f"[role='dialog'] button:has-text('{name}'), "
+                f"[aria-modal='true'] button:has-text('{name}'), "
+                f"mat-dialog-container button:has-text('{name}'), "
+                f".cdk-overlay-pane button:has-text('{name}')"
+            ).first
+            try:
+                if btn.count() > 0 and btn.is_visible() and not btn.is_disabled():
+                    btn.click(force=True)
+                    clicked_any = True
+                    time.sleep(0.8)
+            except Exception as _btn_err:
+                logger.debug(f"Dismiss button click notice ({name}): {_btn_err}")
 
-        if page.locator(".cdk-overlay-backdrop").count() > 0:
-            page.keyboard.press("Escape")
-            time.sleep(0.5)
+        # 2. Onboarding carousel forward/arrow buttons (including SVG icon pills) inside visible dialogs
+        skip_tokens = ("changelog", "nhật ký", "back", "quay lại", "previous", "arrow_back", "west", "prev")
+        try:
+            dlg_btns = page.locator(
+                "[role='dialog'] button:visible, [aria-modal='true'] button:visible, "
+                "mat-dialog-container button:visible, .cdk-overlay-pane button:visible"
+            ).all()
+            for dbtn in dlg_btns:
+                try:
+                    if dbtn.is_disabled():
+                        continue
+                    txt = (dbtn.inner_text() or "").strip().lower()
+                    aria = (dbtn.get_attribute("aria-label") or "").strip().lower()
+                    combined = f"{txt} {aria}"
+                    if any(tok in combined for tok in skip_tokens):
+                        continue
+                    is_forward = (
+                        any(tok in combined for tok in ("arrow_forward", "east", "next", "tiếp", "→"))
+                        or (not txt and (dbtn.locator("svg, mat-icon, span.material-symbols-outlined").count() > 0))
+                    )
+                    if is_forward:
+                        dbtn.click(force=True)
+                        clicked_any = True
+                        time.sleep(0.6)
+                        break
+                except Exception as _db_err:
+                    logger.debug(f"Dialog button inspect notice: {_db_err}")
+        except Exception as _all_err:
+            logger.debug(f"Dialog buttons scan notice: {_all_err}")
+
+        try:
+            still_open = (
+                page.locator(dlg_sel).count() > 0
+                or page.locator(".cdk-overlay-backdrop:visible").count() > 0
+            )
+            if still_open and (not clicked_any or attempt >= 7):
+                page.keyboard.press("Escape")
+                time.sleep(0.5)
+        except Exception as _esc_err:
+            logger.debug(f"Escape dismiss notice: {_esc_err}")
 
 def configure_flow_agent_settings(page, model_target: str = "omni") -> bool:
     """Cấu hình mặc định tác nhân theo chuẩn Agent Eye (Mắt thần):
@@ -1095,7 +1132,7 @@ def dispatch_for_account(acc_key: str, clips: list, out_dir: Path, episode_dir: 
 def main():
     parser = argparse.ArgumentParser(description="Google Flow Video Dispatcher for 7 Accounts")
     parser.add_argument("--episode", required=True, help="Episode ID (e.g. <MARKET>_EP<XXXX>_<slug>)")
-    parser.add_argument("--acc", default="all", help="acc_01 to acc_07 or all")
+    parser.add_argument("--acc", default="all", help="acc_01 to acc_08 or all")
     parser.add_argument("--limit", type=int, default=0, help="Limit total number of clips to generate (0 for unlimited)")
     parser.add_argument("--scenes", default="", help="Comma-separated scene IDs to generate (e.g. SCENE_01,SCENE_02)")
     parser.add_argument("--mode", choices=["demo", "full"], default="full", help="demo: sinh 2 clips Omni hook (SCENE_01 -> SCENE_02), full: toàn bộ clips")
@@ -1162,7 +1199,7 @@ def main():
         sys.exit(0)
 
     # Thứ tự hạm đội ưu tiên đã xác thực đăng nhập Google Flow (chỉ giữ 6 tài khoản còn gói Pro)
-    verified_order = ['acc_04', 'acc_05', 'acc_02', 'acc_07', 'acc_03', 'acc_01']
+    verified_order = ['acc_08', 'acc_04', 'acc_02', 'acc_07', 'acc_03', 'acc_06']
     available_accs = [a for a in verified_order if a in PROFILES and a not in DISABLED_ACCOUNTS]
 
     # Nếu user chỉ định --acc cụ thể: kiểm tra tài khoản có bị vô hiệu hóa / hết Pro không

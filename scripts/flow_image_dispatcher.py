@@ -251,6 +251,12 @@ def _generate_single_image(page: Any, scene: Dict[str, Any], out_file: Path, deb
     scene_id = str(scene["scene_id"])
     prompt_text = str(scene["image_prompt"])
 
+    try:
+        if page.locator("[role='dialog']:visible, [aria-modal='true']:visible, .cdk-overlay-backdrop:visible").count() > 0:
+            dismiss_dialogs(page)
+    except Exception as _dlg_err:
+        logger.debug("pre-generate dismiss_dialogs notice: %s", _dlg_err)
+
     captcha = _detect_captcha_or_block(page)
     if captcha:
         page.screenshot(path=str(debug_dir / f"blocked_{scene_id}.png"))
@@ -384,10 +390,11 @@ def _dispatch_account(
         )
         page = browser.pages[0] if browser.pages else browser.new_page()
         page.goto("https://flow.google.com/?pli=1", wait_until="domcontentloaded", timeout=45000)
-        time.sleep(2.5)
+        time.sleep(4.0)
 
         if "/about" in page.url or "signin" in page.url or "accounts.google.com" in page.url:
             page.screenshot(path=str(debug_dir / f"not_logged_in_{acc_key}.png"))
+            logger.warning("[%s] Google session expired/signed out (%s); skipping account.", acc_key, page.url)
             browser.close()
             return {"_status": "NOT_LOGGED_IN", "_unprocessed": scenes}
 
@@ -410,6 +417,11 @@ def _dispatch_account(
             else:
                 cards = page.locator(".project-card, [data-project-id], a[href*='/project/']").all()
                 if not cards:
+                    if "/about" in page.url or "signin" in page.url or "accounts.google.com" in page.url:
+                        page.screenshot(path=str(debug_dir / f"not_logged_in_{acc_key}.png"))
+                        logger.warning("[%s] Redirected to Google sign-in (%s); skipping account.", acc_key, page.url)
+                        browser.close()
+                        return {"_status": "NOT_LOGGED_IN", "_unprocessed": scenes}
                     page.screenshot(path=str(debug_dir / f"no_project_btn_{acc_key}.png"))
                     browser.close()
                     return {"_status": "NO_PROJECT_BTN", "_unprocessed": scenes}
@@ -422,19 +434,33 @@ def _dispatch_account(
             browser.close()
             return {"_status": "CANVAS_TIMEOUT", "_unprocessed": scenes}
 
-        time.sleep(2.0)
+        time.sleep(2.5)
         dismiss_dialogs(page)
         _configure_flow_image_settings(page, debug_dir, acc_key)
 
+        consec_fails = 0
         for idx, sc in enumerate(scenes):
             sc_id = str(sc["scene_id"])
             out_file = seeds_dir / f"composite_{sc_id.lower()}.png"
             if not force and out_file.exists() and out_file.stat().st_size > 20480:
                 results[sc_id] = True
+                consec_fails = 0
                 continue
             try:
-                results[sc_id] = _generate_single_image(page, sc, out_file, debug_dir)
+                ok = _generate_single_image(page, sc, out_file, debug_dir)
+                results[sc_id] = ok
+                if ok:
+                    consec_fails = 0
+                    logger.info("[%s] Saved %s -> %s", acc_key, sc_id, out_file.name)
+                else:
+                    consec_fails += 1
+                    logger.warning("[%s] Failed %s (consec_fails=%d)", acc_key, sc_id, consec_fails)
+                    if consec_fails >= 3:
+                        logger.warning("[%s] Breaking account rotation after 3 consecutive failures.", acc_key)
+                        browser.close()
+                        return {"_status": "CONSECUTIVE_FAILURES", "_unprocessed": scenes[idx:], **results}
             except FlowQuotaExhaustedError:
+                logger.warning("[%s] Quota exhausted; rotating account.", acc_key)
                 browser.close()
                 return {"_status": "QUOTA_EXHAUSTED", "_unprocessed": scenes[idx:], **results}
             time.sleep(2.0)
@@ -477,7 +503,7 @@ def main() -> None:
         print(f"DRY-RUN READY: {len(scenes)} prompts loaded from {plan_file}")
         sys.exit(0)
 
-    verified_order = ["acc_04", "acc_02", "acc_07", "acc_03", "acc_01"]
+    verified_order = ["acc_08", "acc_04", "acc_02", "acc_07", "acc_03", "acc_06"]
     active_accs = [a for a in verified_order if a in PROFILES and a not in DISABLED_ACCOUNTS]
     if args.acc != "all" and args.acc in PROFILES and args.acc not in DISABLED_ACCOUNTS:
         fleet = [args.acc] + [a for a in active_accs if a != args.acc]

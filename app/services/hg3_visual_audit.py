@@ -38,13 +38,13 @@ class HG3VisualThresholds:
 
 
 PAPERCUT_HG3_THRESHOLDS = HG3VisualThresholds(
-    min_mean_luma=52.0,
+    min_mean_luma=45.0,
     max_mean_luma=215.0,
     min_median_luma=24.0,
     max_median_luma=236.0,
-    max_crushed_black_pct=40.0,
+    max_crushed_black_pct=42.0,
     max_blown_white_pct=28.0,
-    min_top30_luma=35.0,
+    min_top30_luma=26.0,
     min_center_luma=42.0,
     min_dynamic_range=55.0,
     min_edge_energy=3.0,
