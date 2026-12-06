@@ -288,6 +288,23 @@ def _generate_single_image(page: Any, scene: Dict[str, Any], out_file: Path, deb
     if is_exh:
         raise FlowQuotaExhaustedError(f"Pre-image quota exhausted: {q_msg}")
 
+    # Wait briefly if previous Flow turn still displays Stop ('■') before arrow_forward returns
+    stop_sel = (
+        "button[aria-label*='Dừng' i], "
+        "button[aria-label*='Stop' i], "
+        "button:has(mat-icon:has-text('stop')), "
+        "button:has-text('stop_circle')"
+    )
+    for _ in range(18):
+        try:
+            sb = page.locator(stop_sel).last
+            if sb.count() == 0 or not sb.is_visible():
+                break
+        except Exception as _sb_err:
+            logger.debug("stop check notice: %s", _sb_err)
+            break
+        time.sleep(1.0)
+
     start_btn = page.locator(
         "button[aria-label*='Bắt đầu tạo'], "
         "button[aria-label*='Start generation' i], "
