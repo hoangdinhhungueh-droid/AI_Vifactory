@@ -847,6 +847,7 @@ def run(ctx: RunContext) -> StageArtifact:
                         "NOTE: Concise stakes-first B1_hook lines (0-20s) without leading media-outlet names (keeping clean reported qualifiers like '보도에 따르면' / '전해졌습니다') and a non-factual Beat 5 subscribe/series closing line (claim_ids: []) are REQUIRED by watchability_hook_gate; do NOT penalize them under legal_language_matches_status or every_factual_line_has_claim_id.\n"
                         "NOTE: Standard preliminary unverified qualifiers (e.g. '초기/미확인 보도', 'preliminary/initial unverified reports', '未確認の初期報道', 'thông tin ban đầu chưa kiểm chứng') mark unconfirmed evidentiary status rather than chronological 'first-ever' claims; do NOT reject them as chronological errors.\n"
                         "NOTE: Short 2-6 word pattern interrupt lines (e.g. '경고는 무시됐습니다.', 'The warning was ignored.') are dramatic pacing shifts, NOT factual evidentiary claims; do NOT require claim_ids or attribution qualifiers on them.\n"
+                        "NOTE: Single-attribution rule (anti-double-hedging): In B2-B4, if a line ALREADY opens with explicit outlet attribution + unverified qualifier (e.g. '<매체명>의 확인되지 않은 초기 보도에 따르면,' / '<매체명>의 미확인 보도에서는'), clean active ending verbs ('요구했습니다.', '담겼습니다.', '분석입니다.') satisfy legal_language_matches_status — do NOT demand double-hedging reported verb suffixes at the sentence ending.\n"
                         "NOTE: Natural journalistic reported predicates (e.g. '~것으로 보도됐습니다', '~것으로 전해졌습니다') in Asian languages are appropriate attribution markers and do not constitute repetitive disclaimer boilerplate when the main narrative facts are substantively varied.\n"
                         "NOTE: Penalize dry statutory-textbook lectures (>35% law articles) or internal missing-document disclaimers spoken aloud, and verify tangible visualizable scenes for Beats 2-5.\n"
                         "Output ONLY a single valid JSON block starting with { and ending with }."
@@ -935,6 +936,19 @@ def run(ctx: RunContext) -> StageArtifact:
                             if re.search(r"subscribe|question|closing|ending|구독|질문|마무리", str(v.get("detail", "")), re.IGNORECASE):
                                 continue
                         target_ln = all_lines_dict.get(lid)
+                        if det_legal_ok and target_ln and g_name == "legal_language_matches_status" and lid.startswith(("B2_", "B3_", "B4_")):
+                            ln_text = str(target_ln.get("text", "")).strip()
+                            has_explicit_prefix = bool(re.match(
+                                r"^(?:[^\s,.]+(?:의|에\s*따른)?\s*(?:확인되지\s*않은\s*(?:초기\s*)?|미확인\s*|일부\s*)?보도(?:에\s*따르면|에서는|가)|Initial\s+(?:unverified|preliminary)\s+reports\s+from\s+|Unverified\s+reports\s+from\s+)",
+                                ln_text,
+                                re.IGNORECASE,
+                            ))
+                            if has_explicit_prefix and re.search(
+                                r"서술어|어미|종결|단정|전해졌|보도됐|알려졌|보도했다|stated\s+as|assertive|reported\s+verb|hedg",
+                                str(v.get("detail", "")),
+                                re.IGNORECASE,
+                            ):
+                                continue
                         if target_ln and _is_editorial_pattern_interrupt(target_ln, str(target_ln.get("text", "")), market=market):
                             if g_name in ("statement_claim_alignment_ok", "legal_language_matches_status", "every_factual_line_has_claim_id", "market_entity_appropriateness", "pattern_interrupt_gap_ok"):
                                 continue

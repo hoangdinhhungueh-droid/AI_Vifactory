@@ -3913,7 +3913,7 @@ def run(ctx: RunContext) -> StageArtifact:
                             notes.append(
                                 f"TOO SHORT ({ev_dur:.1f}s / {ev_ct['spoken_units']} {ev_ct['unit_type']}, shortfall ~{shortfall} {ev_ct['unit_type']}): "
                                 f"MUST reach >= {prompt_u_min}-{u_max} {ev_ct['unit_type']} (target ~{mid_target}) and {d_min:.0f}-{d_max:.0f}s. "
-                                f"ADD 1-3 rich single-sentence facts across B2_setup, B3_scheme, and B4_crack detailing unused claims cleanly (do NOT lengthen B1_hook)."
+                                f"ADD 1-3 rich single-sentence facts across B2_setup, B3_scheme, and B4_crack using ONLY unused claim_ids from the ledger (NEVER duplicate or restate any claim_id already covered in B2-B4, and do NOT lengthen B1_hook)."
                             )
                         elif ev_ct["spoken_units"] > u_max:
                             excess = int(ev_ct["spoken_units"]) - u_max

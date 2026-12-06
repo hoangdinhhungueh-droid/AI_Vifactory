@@ -23,6 +23,7 @@ Audit the S03 script against the verified `evidence_ledger`.
 ## Severity Calibration
 - Reserve `verdict="fail"` strictly for genuine factual distortion, unverified elevation, missing/wrong legal-status or outlet attribution in `B2–B4`, language/entity leaks, or substantive claim repetition.
 - Do NOT fail `watchability_hook_gate` over an allowed non-factual Beat 5 rhetorical viewer question + channel/series subscribe close, and do NOT fail `legal_language_matches_status` on `B1_hook` for omitting outlet names when reported framing is preserved.
+- Single-Attribution Anti-Double-Hedging Rule (`B2–B4`): When a sentence ALREADY opens with an explicit media outlet attribution and unverified qualifier (e.g., `<매체명>의 확인되지 않은 초기 보도에 따르면,` / `<매체명>의 미확인 보도에서는` / `Initial unverified reports from <Outlet>`), it satisfies `legal_language_matches_status` with clean active ending verbs (`요구했습니다.`, `담겼습니다.`, `분석입니다.`, `제기했습니다.`). Do NOT demand redundant double-hedging reported suffixes at the end of that sentence.
 
 ## Output Schema Requirements
 Produce pure valid JSON matching:
