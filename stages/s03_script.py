@@ -3356,41 +3356,56 @@ def run(ctx: RunContext) -> StageArtifact:
                     try:
                         fb_data = json.loads(feedback_file.read_text(encoding="utf-8"))
                         if fb_data.get("violations") or fb_data.get("feedback"):
-                            prior_s03_path = ctx.paths.stage_dir("s03_script") / "artifact.json"
-                            if prior_s03_path.is_file():
-                                try:
-                                    prior_art = json.loads(prior_s03_path.read_text(encoding="utf-8"))
-                                    prior_model = str((prior_art.get("provenance") or {}).get("model_name") or "")
-                                    prior_beats = prior_art.get("beats") or []
-                                    if prior_model == s03_model and len(prior_beats) == 5:
-                                        prior_snapshot = {
-                                            "title": prior_art.get("title", ""),
-                                            "beats": [
-                                                {
-                                                    "beat_id": b.get("beat_id", ""),
-                                                    "lines": [
-                                                        {
-                                                            "line_id": ln.get("line_id", ""),
-                                                            "text": ln.get("text", ""),
-                                                            "claim_ids": list(ln.get("claim_ids") or []),
-                                                            "visual_hook": ln.get("visual_hook", "stamp"),
-                                                        }
-                                                        for ln in (b.get("lines") or [])
-                                                    ],
-                                                }
-                                                for b in prior_beats
-                                            ],
+                            prior_draft_src = fb_data.get("prior_draft")
+                            if not isinstance(prior_draft_src, dict):
+                                prior_s03_path = ctx.paths.stage_dir("s03_script") / "artifact.json"
+                                if prior_s03_path.is_file():
+                                    try:
+                                        prior_art = json.loads(prior_s03_path.read_text(encoding="utf-8"))
+                                        prior_pl = prior_art.get("payload", prior_art) if isinstance(prior_art, dict) else {}
+                                        prior_draft_src = {
+                                            "model_name": str((prior_art.get("provenance") or {}).get("model_name") or ""),
+                                            "title": prior_pl.get("title", ""),
+                                            "beats": prior_pl.get("beats") or [],
                                         }
-                                        user_prompt += (
-                                            "PRIOR S03 SCRIPT DRAFT TO SURGICALLY REVISE "
-                                            "(preserve unflagged lines, stay >= minimum spoken units, keep B1_hook <= 22.0s, and fix ONLY the flagged violations below):\n"
-                                            f"{json.dumps(prior_snapshot, ensure_ascii=False)}\n\n"
-                                        )
-                                except (OSError, json.JSONDecodeError) as _pa_err:
-                                    logger.debug(f"[S03_SCRIPT] Notice loading prior S03 artifact draft: {_pa_err}")
+                                    except (OSError, json.JSONDecodeError) as _pa_err:
+                                        logger.debug(f"[S03_SCRIPT] Notice loading prior S03 artifact draft: {_pa_err}")
+                            if isinstance(prior_draft_src, dict):
+                                prior_model = str(prior_draft_src.get("model_name") or "")
+                                prior_beats = prior_draft_src.get("beats") or []
+                                if prior_model == s03_model and len(prior_beats) == 5:
+                                    prior_snapshot = {
+                                        "title": prior_draft_src.get("title", ""),
+                                        "beats": [
+                                            {
+                                                "beat_id": b.get("beat_id", ""),
+                                                "lines": [
+                                                    {
+                                                        "line_id": ln.get("line_id", ""),
+                                                        "text": ln.get("text", ""),
+                                                        "claim_ids": list(ln.get("claim_ids") or []),
+                                                        "visual_hook": ln.get("visual_hook", "stamp"),
+                                                    }
+                                                    for ln in (b.get("lines") or [])
+                                                    if isinstance(ln, dict)
+                                                ],
+                                            }
+                                            for b in prior_beats
+                                            if isinstance(b, dict)
+                                        ],
+                                    }
+                                    user_prompt += (
+                                        "PRIOR S03 SCRIPT DRAFT TO SURGICALLY REVISE "
+                                        "(preserve unflagged lines intact, stay >= minimum spoken units, keep B1_hook <= 22.0s, and fix ONLY the flagged violations below):\n"
+                                        f"{json.dumps(prior_snapshot, ensure_ascii=False)}\n\n"
+                                    )
+                            fb_summary = {
+                                "violations": fb_data.get("violations", []),
+                                "feedback": fb_data.get("feedback", []),
+                            }
                             user_prompt += (
                                 "PRIOR S04 CRITIC AUDIT VIOLATIONS TO RESOLVE (FIX EVERY ITEM BELOW):\n"
-                                f"{json.dumps(fb_data, ensure_ascii=False, indent=2)}\n\n"
+                                f"{json.dumps(fb_summary, ensure_ascii=False, indent=2)}\n\n"
                             )
                     except (OSError, json.JSONDecodeError) as _fb_err:
                         logger.debug(f"[S03_SCRIPT] Notice loading prior S04 feedback: {_fb_err}")

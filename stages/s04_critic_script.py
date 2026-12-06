@@ -1294,8 +1294,33 @@ def run(ctx: RunContext) -> StageArtifact:
     fb_path = ctx.paths.root / "s04_critic_feedback.json"
     if is_story and (not all_gates_pass or critic_payload.verdict in ("fail", "revise")) and violations:
         try:
+            prior_draft = {
+                "model_name": str(getattr(getattr(s3_art, "provenance", None), "model_name", "") or ""),
+                "title": str(s3_art.payload.get("title", "") or ""),
+                "beats": [
+                    {
+                        "beat_id": b.get("beat_id", ""),
+                        "lines": [
+                            {
+                                "line_id": ln.get("line_id", ""),
+                                "text": ln.get("text", ""),
+                                "claim_ids": list(ln.get("claim_ids") or []),
+                                "visual_hook": ln.get("visual_hook", "stamp"),
+                            }
+                            for ln in (b.get("lines") or [])
+                            if isinstance(ln, dict)
+                        ],
+                    }
+                    for b in (beats or [])
+                    if isinstance(b, dict)
+                ],
+            }
             fb_path.write_text(
-                json.dumps({"violations": violations[:20], "feedback": llm_feedback[:8]}, ensure_ascii=False, indent=2),
+                json.dumps(
+                    {"violations": violations[:20], "feedback": llm_feedback[:8], "prior_draft": prior_draft},
+                    ensure_ascii=False,
+                    indent=2,
+                ),
                 encoding="utf-8",
             )
         except OSError as _fb_werr:
