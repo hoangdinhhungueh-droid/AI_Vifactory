@@ -257,83 +257,124 @@ def dismiss_dialogs(page):
         except Exception as _esc_err:
             logger.debug(f"Escape dismiss notice: {_esc_err}")
 
+def _click_video_drawer_radio(page, pattern: str) -> bool:
+    """Clicks a radio/toggle in the right-hand Flow settings drawer only if not already active."""
+    loc = page.locator("button[role='radio'], [role='radio'], mat-radio-button, mat-button-toggle button").filter(
+        has_text=re.compile(pattern, re.I)
+    )
+    for i in range(loc.count()):
+        cand = loc.nth(i)
+        try:
+            if not cand.is_visible():
+                continue
+            box = cand.bounding_box()
+            if box and box["x"] < 900:
+                continue
+            checked = cand.get_attribute("aria-checked") or cand.get_attribute("aria-pressed") or ""
+            if checked == "true":
+                return True
+            cand.click(force=True)
+            time.sleep(0.35)
+            return True
+        except Exception as exc:
+            logger.debug(f"Video drawer radio click notice ({pattern}): {exc}")
+    return False
+
+
 def configure_flow_agent_settings(page, model_target: str = "omni") -> bool:
     """Cấu hình mặc định tác nhân theo chuẩn Agent Eye (Mắt thần):
     1. Xác nhận trước khi tạo -> 'Không bao giờ' (Never ask credit confirmation).
-    2. Khung hình video mặc định -> 16:9.
-    3. Mô hình sinh video -> Omni 1.1 Flash (mặc định) hoặc Veo 3.1 - Fast.
-    4. Lưu cấu hình an toàn.
+    2. Khung hình video mặc định -> 16:9, Số lượng đầu ra -> x1 (tối ưu tín dụng).
+    3. Mô hình sinh video -> Omni 1.2 Flash (mặc định) hoặc Veo 3.1 - Lite.
+    4. Lưu cấu hình và quay về canvas an toàn.
     """
     try:
-        # 1. Tìm nút tune/cài đặt trong khung câu lệnh (tránh nút hidden)
-        tune_btn = page.locator(
-            "button.agent-action-button:has-text('tune'), "
-            "button[aria-label*='Cài đặt' i], "
-            "button[aria-label*='Settings' i], "
-            "button:has(mat-icon:has-text('tune')), "
-            "button:has(mat-icon:has-text('settings')), "
-            "button:has-text('tune'):not([hidden])"
-        ).last
-        if not tune_btn.is_visible():
-            pbox = next((loc for loc in page.locator("div.ProseMirror, [contenteditable='true']").all() if loc.is_visible()), None)
-            if pbox is not None:
-                pbox.click(force=True)
-                time.sleep(1)
+        pbox = next((loc for loc in page.locator("div.ProseMirror, [contenteditable='true']").all() if loc.is_visible()), None)
+        if pbox is not None:
+            pbox.click(force=True)
+            time.sleep(0.6)
 
-        if tune_btn.count() > 0 and tune_btn.is_visible():
-            print("   ⚙️ [MẮT THẦN AGENT] Mở bảng Cài đặt tác nhân Google Flow...")
-            tune_btn.click(force=True)
-            time.sleep(2)
-
-            # 2. Tùy chọn 'Không bao giờ' hỏi lại xác nhận tín dụng
-            never_opt = page.locator("mat-radio-button, [role='radio'], span").filter(has_text=re.compile(r'(Không bao giờ|Never)', re.I)).first
-            if never_opt.count() > 0 and never_opt.is_visible():
-                never_opt.click(force=True)
-                print("      ✅ Đã chọn 'Không bao giờ' xác nhận chi phí tín dụng.")
-                time.sleep(0.5)
-
-            # 3. Chọn tỉ lệ khung hình 16:9 cho Video (nút 16:9 ở phần video)
-            vid_16_9 = page.locator("button:has-text('16:9')").last
-            if vid_16_9.count() > 0 and vid_16_9.is_visible():
-                vid_16_9.click(force=True)
-                print("      ✅ Đã chọn khung hình Video chuẩn 16:9.")
-                time.sleep(0.5)
-
-            # 4. Chọn Model: Omni 1.1 Flash (mặc định cho cả 6-7 acc) hoặc Veo 3.1
-            model_drop = page.locator("button[aria-label*='Mô hình mặc định của tính năng tạo video'], button[aria-label*='Default video generation model'], button:has-text('Omni'), button:has-text('Veo')").last
-            if model_drop.count() > 0 and model_drop.is_visible():
-                btn_text = model_drop.text_content() or ""
-                target_name = "Omni 1.1 Flash" if model_target.lower() == "omni" else "Veo 3.1 - Fast"
-                if target_name.split()[0].lower() not in btn_text.lower():
-                    model_drop.click(force=True)
-                    time.sleep(1)
-                    choice = page.locator("[role='menuitem'], [role='option'], button, span").filter(has_text=re.compile(rf"{re.escape(target_name)}", re.I)).first
-                    if choice.count() > 0:
-                        choice.click(force=True)
-                        print(f"      ✅ Đã chọn mô hình video: {target_name}.")
-                        time.sleep(0.5)
-
-            # 5. Bấm Lưu hoặc đóng bảng cài đặt tác nhân bằng arrow_back
-            save_btn = page.locator("button:has-text('Lưu'), button:has-text('Save')").first
-            if save_btn.count() > 0 and save_btn.is_visible() and save_btn.is_enabled():
-                save_btn.click(force=True)
-                print("      💾 Đã lưu cấu hình tác nhân thành công!")
-                time.sleep(1.5)
-            else:
-                for _ in range(2):
-                    close_btn = page.locator(
-                        "button:has(mat-icon:has-text('arrow_back')), "
-                        "button:has-text('arrow_back'), "
-                        "button[aria-label*='Back' i], "
-                        "button[aria-label*='Quay lại' i], "
-                        "button[aria-label*='Đóng' i], "
-                        "button:has-text('close')"
-                    ).first
-                    if close_btn.count() > 0 and close_btn.is_visible():
-                        close_btn.click(force=True)
-                        time.sleep(0.8)
-                    else:
+        drawer_opened = False
+        for tune_sel in (
+            "button.agent-action-button:has-text('tune')",
+            "button:has(mat-icon:has-text('tune'))",
+            "button:has-text('tune'):not([hidden])",
+            "button[aria-label*='Cài đặt tác nhân' i]",
+            "button[aria-label*='Agent settings' i]",
+            "button[aria-label*='Settings' i]",
+            "button[aria-label*='Cài đặt' i]",
+        ):
+            btns = page.locator(tune_sel)
+            for idx in range(btns.count() - 1, -1, -1):
+                b = btns.nth(idx)
+                try:
+                    if not b.is_visible():
+                        continue
+                    b.click(force=True)
+                    time.sleep(1.2)
+                    if page.locator("button.video-defaults-row, button.image-defaults-row").first.is_visible():
+                        drawer_opened = True
                         break
+                except Exception as exc:
+                    logger.debug(f"Open video tune drawer notice: {exc}")
+            if drawer_opened:
+                break
+
+        if drawer_opened:
+            print("   ⚙️ [MẮT THẦN AGENT] Mở bảng Cài đặt tác nhân Google Flow...")
+
+            if _click_video_drawer_radio(page, r"(Không bao giờ|Never)"):
+                print("      ✅ Đã chọn 'Không bao giờ' xác nhận chi phí tín dụng.")
+
+            # Mở sub-drawer Video Defaults ("Chế độ mặc định cho video" / "Video defaults")
+            vid_row = page.locator(
+                "button.video-defaults-row, button:has-text('Chế độ mặc định cho video'), button:has-text('Video defaults')"
+            ).first
+            if vid_row.count() > 0 and vid_row.is_visible():
+                vid_row.click(force=True)
+                time.sleep(0.9)
+
+                target_name = "Omni 1.2 Flash" if model_target.lower() == "omni" else "Veo 3.1 - Lite"
+                target_pat = r"Omni\s*1\.2\s*Flash" if model_target.lower() == "omni" else r"Veo\s*3\.1\s*-\s*Lite"
+                model_loc = page.locator("span.radio-option-label, span.radio-option-text, [role='radio'], button").filter(
+                    has_text=re.compile(target_pat, re.I)
+                )
+                for m_i in range(model_loc.count()):
+                    cand = model_loc.nth(m_i)
+                    try:
+                        if cand.is_visible():
+                            box = cand.bounding_box()
+                            if not box or box["x"] >= 900:
+                                cand.click(force=True)
+                                print(f"      ✅ Đã chọn mô hình video: {target_name}.")
+                                time.sleep(0.4)
+                                break
+                    except Exception as exc:
+                        logger.debug(f"Video model click notice: {exc}")
+
+                if _click_video_drawer_radio(page, r"16:9"):
+                    print("      ✅ Đã chọn khung hình Video chuẩn 16:9.")
+
+                if _click_video_drawer_radio(page, r"^\s*x1\s*$"):
+                    print("      ✅ Đã khóa số lượng đầu ra Video: x1.")
+
+                sub_back = page.locator(
+                    "button[aria-label='Quay lại'], button[aria-label='Back'], button:has(mat-icon:has-text('arrow_back'))"
+                ).last
+                if sub_back.count() > 0 and sub_back.is_visible():
+                    sub_back.click(force=True)
+                    time.sleep(0.8)
+
+            # Đóng bảng Cài đặt tác nhân về workspace
+            for _ in range(2):
+                close_btn = page.locator(
+                    "button[aria-label='Quay lại'], button[aria-label='Back'], button:has(mat-icon:has-text('arrow_back'))"
+                ).last
+                if close_btn.count() > 0 and close_btn.is_visible():
+                    close_btn.click(force=True)
+                    time.sleep(0.8)
+                else:
+                    break
 
         if page.locator(".cdk-overlay-backdrop").count() > 0:
             page.keyboard.press("Escape")

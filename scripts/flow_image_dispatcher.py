@@ -68,8 +68,32 @@ def _detect_captcha_or_block(page: Any) -> str:
         return ""
 
 
+def _click_drawer_radio(page: Any, pattern: str) -> bool:
+    """Clicks a radio/toggle inside the right-hand Flow settings drawer if not already selected."""
+    loc = page.locator("button[role='radio'], [role='radio'], mat-radio-button, mat-button-toggle button").filter(
+        has_text=re.compile(pattern, re.I)
+    )
+    for i in range(loc.count()):
+        cand = loc.nth(i)
+        try:
+            if not cand.is_visible():
+                continue
+            box = cand.bounding_box()
+            if box and box["x"] < 900:
+                continue
+            checked = cand.get_attribute("aria-checked") or cand.get_attribute("aria-pressed") or ""
+            if checked == "true":
+                return True
+            cand.click(force=True)
+            time.sleep(0.35)
+            return True
+        except Exception as exc:
+            logger.debug("drawer radio click notice (%s): %s", pattern, exc)
+    return False
+
+
 def _configure_flow_image_settings(page: Any, debug_dir: Path, acc_key: str) -> bool:
-    """Switches Google Flow canvas to Image generation mode, Nano Banana 2, 16:9, x1."""
+    """Switches Google Flow canvas to Image generation mode, Nano Banana 2.1, 16:9, x1, High thinking."""
     try:
         # 1. Switch creation mode tab to Image if visible
         for tab_sel in [
@@ -85,79 +109,102 @@ def _configure_flow_image_settings(page: Any, debug_dir: Path, acc_key: str) -> 
                 time.sleep(0.8)
                 break
 
-        # 2. Open tune / settings drawer if available
-        tune_btn = page.locator(
-            "button.agent-action-button:has-text('tune'), "
-            "button[aria-label*='Settings' i], "
-            "button[aria-label*='Cài đặt' i], "
-            "button:has(mat-icon:has-text('tune')), "
-            "button:has(mat-icon:has-text('settings')), "
-            "button:has-text('tune')"
-        ).last
-        if tune_btn.count() > 0 and tune_btn.is_visible():
-            tune_btn.click(force=True)
-            time.sleep(1.5)
+        # 2. Open tune / settings drawer cleanly (verifying .image-defaults-row appears)
+        pb = page.locator("div.ProseMirror, [contenteditable='true']").first
+        if pb.count() > 0 and pb.is_visible():
+            pb.click(force=True)
+            time.sleep(0.6)
+
+        drawer_opened = False
+        for tune_sel in [
+            "button.agent-action-button:has-text('tune')",
+            "button:has(mat-icon:has-text('tune'))",
+            "button:has-text('tune'):not([hidden])",
+            "button[aria-label*='Cài đặt tác nhân' i]",
+            "button[aria-label*='Agent settings' i]",
+            "button[aria-label*='Settings' i]",
+            "button[aria-label*='Cài đặt' i]",
+        ]:
+            btns = page.locator(tune_sel)
+            for idx in range(btns.count() - 1, -1, -1):
+                b = btns.nth(idx)
+                try:
+                    if not b.is_visible():
+                        continue
+                    b.click(force=True)
+                    time.sleep(1.2)
+                    if page.locator("button.image-defaults-row, button.video-defaults-row").first.is_visible():
+                        drawer_opened = True
+                        break
+                except Exception as exc:
+                    logger.debug("open image tune notice: %s", exc)
+            if drawer_opened:
+                break
+
+        if drawer_opened:
             page.screenshot(path=str(debug_dir / f"settings_drawer_{acc_key}.png"))
 
             # Never ask confirmation
-            never_opt = page.locator("button, mat-radio-button, [role='radio'], span").filter(
-                has_text=re.compile(r"(Không bao giờ|Never)", re.I)
-            ).first
-            if never_opt.count() > 0 and never_opt.is_visible():
-                never_opt.click(force=True)
-                time.sleep(0.5)
+            _click_drawer_radio(page, r"(Không bao giờ|Never)")
 
-            # Open default image settings sub-drawer if present ("Chế độ mặc định cho hình ảnh" / "Default mode for image")
-            img_row = page.locator("button, div[role='button'], a").filter(
-                has_text=re.compile(r"(Chế độ mặc định cho hình ảnh|Default.*image)", re.I)
+            # Open default image settings sub-drawer ("Chế độ mặc định cho hình ảnh" / "Image defaults")
+            img_row = page.locator(
+                "button.image-defaults-row, button:has-text('Chế độ mặc định cho hình ảnh'), button:has-text('Image defaults')"
             ).first
             if img_row.count() > 0 and img_row.is_visible():
                 img_row.click(force=True)
-                time.sleep(1.0)
+                time.sleep(0.9)
                 page.screenshot(path=str(debug_dir / f"settings_image_sub_{acc_key}.png"))
 
-                radio_21 = page.locator("mat-radio-button, [role='radio'], button, label, div[role='button']").filter(
+                # Model: Nano Banana 2.1 (default high-detail image model)
+                model_loc = page.locator("span.radio-option-label, span.radio-option-text, [role='radio'], button").filter(
                     has_text=re.compile(r"Nano\s*Banana\s*2\.1\b", re.I)
-                ).first
-                if radio_21.count() > 0 and radio_21.is_visible():
-                    radio_21.click(force=True)
-                    time.sleep(0.4)
-                else:
-                    for model_btn_sel in [
-                        "button:has-text('Nano Banana')",
-                        "button:has-text('Imagen')",
-                        "[role='combobox']",
-                    ]:
-                        mb = page.locator(model_btn_sel).first
-                        if mb.count() > 0 and mb.is_visible():
-                            txt = mb.text_content() or ""
-                            if "nano banana 2.1" not in txt.lower():
-                                mb.click(force=True)
-                                time.sleep(0.6)
-                                opt = page.locator("[role='menuitem'], [role='option'], button, span").filter(
-                                    has_text=re.compile(r"Nano\s*Banana\s*(?:2\.1|Pro)\b", re.I)
-                                ).first
-                                if opt.count() > 0 and opt.is_visible():
-                                    opt.click(force=True)
-                                    time.sleep(0.4)
+                )
+                for m_i in range(model_loc.count()):
+                    cand = model_loc.nth(m_i)
+                    try:
+                        if cand.is_visible():
+                            box = cand.bounding_box()
+                            if not box or box["x"] >= 900:
+                                cand.click(force=True)
+                                time.sleep(0.4)
+                                break
+                    except Exception as exc:
+                        logger.debug("model option click notice: %s", exc)
+
+                # Aspect ratio: flow-aspect-ratio-menu dropdown -> ONLY open if not already 16:9
+                ar_menus = page.locator("flow-aspect-ratio-menu button, flow-aspect-ratio-menu")
+                for a_i in range(ar_menus.count()):
+                    ar_m = ar_menus.nth(a_i)
+                    try:
+                        if not ar_m.is_visible():
+                            continue
+                        box = ar_m.bounding_box()
+                        if box and box["x"] < 900:
+                            continue
+                        if "16:9" in (ar_m.inner_text() or ""):
                             break
+                        ar_m.click(force=True)
+                        time.sleep(0.5)
+                        opt = page.locator(
+                            "button[role='menuitemradio'], [role='menuitemradio'], flow-menu-item button, [role='option']"
+                        ).filter(has_text=re.compile(r"\b16:9\b")).last
+                        if opt.count() > 0 and opt.is_visible():
+                            opt.click(force=True)
+                            time.sleep(0.45)
+                        else:
+                            page.keyboard.press("Escape")
+                        break
+                    except Exception as exc:
+                        logger.debug("aspect ratio menu notice: %s", exc)
 
-                ar_16_9 = page.locator("button:has-text('16:9')").first
-                if ar_16_9.count() > 0 and ar_16_9.is_visible():
-                    ar_16_9.click(force=True)
-                    time.sleep(0.3)
-
-                cnt_x1 = page.locator("button:has-text('1 kết quả'), button:has-text('x1'), button:has-text('1 result')").first
-                if cnt_x1.count() > 0 and cnt_x1.is_visible():
-                    cnt_x1.click(force=True)
-                    time.sleep(0.3)
+                # Output count: x1 (maximize quota) and Thinking level: Cao/High (maximize quality)
+                _click_drawer_radio(page, r"^\s*x1\s*$")
+                _click_drawer_radio(page, r"^\s*(Cao|High)\s*$")
 
                 sub_back = page.locator(
-                    "button:has(mat-icon:has-text('arrow_back')), "
-                    "button:has-text('arrow_back'), "
-                    "button[aria-label*='Back' i], "
-                    "button[aria-label*='Quay lại' i]"
-                ).first
+                    "button[aria-label='Quay lại'], button[aria-label='Back'], button:has(mat-icon:has-text('arrow_back'))"
+                ).last
                 if sub_back.count() > 0 and sub_back.is_visible():
                     sub_back.click(force=True)
                     time.sleep(0.8)
@@ -165,13 +212,8 @@ def _configure_flow_image_settings(page: Any, debug_dir: Path, acc_key: str) -> 
             # Close Cài đặt tác nhân drawer back to prompt workspace
             for _ in range(2):
                 drawer_back = page.locator(
-                    "button:has(mat-icon:has-text('arrow_back')), "
-                    "button:has-text('arrow_back'), "
-                    "button[aria-label*='Back' i], "
-                    "button[aria-label*='Quay lại' i], "
-                    "button[aria-label*='Đóng' i], "
-                    "button:has-text('close')"
-                ).first
+                    "button[aria-label='Quay lại'], button[aria-label='Back'], button:has(mat-icon:has-text('arrow_back'))"
+                ).last
                 if drawer_back.count() > 0 and drawer_back.is_visible():
                     drawer_back.click(force=True)
                     time.sleep(0.8)
