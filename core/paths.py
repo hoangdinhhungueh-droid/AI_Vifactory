@@ -89,9 +89,9 @@ class RunPaths:
         """Directory containing voice narration mp3/wav and whisper word timestamps."""
         return self.root / "audio"
 
-    def resolve_audio_path(self, raw_audio_file: Optional[str] = None) -> Path:
-        """Resolve S09 audio path across VPS Linux and Windows Local filesystems."""
-        raw_str = str(raw_audio_file).strip() if raw_audio_file else ""
+    def resolve_audio_dir_file(self, raw_path: Optional[str], default_name: str) -> Path:
+        """Resolve an audio_dir asset path across VPS Linux and Windows Local filesystems."""
+        raw_str = str(raw_path).strip() if raw_path else ""
         if raw_str:
             candidate = Path(raw_str)
             if candidate.exists():
@@ -101,10 +101,18 @@ class RunPaths:
                 local_named = self.audio_dir / basename
                 if local_named.exists():
                     return local_named
-        default_audio = self.audio_dir / "voice_narration.mp3"
-        if default_audio.exists():
-            return default_audio
-        return Path(raw_str) if raw_str else default_audio
+        default_file = self.audio_dir / default_name
+        if default_file.exists():
+            return default_file
+        return Path(raw_str) if raw_str else default_file
+
+    def resolve_audio_path(self, raw_audio_file: Optional[str] = None) -> Path:
+        """Resolve S09 audio path across VPS Linux and Windows Local filesystems."""
+        return self.resolve_audio_dir_file(raw_audio_file, "voice_narration.mp3")
+
+    def resolve_subtitles_path(self, raw_subtitles_file: Optional[str] = None) -> Path:
+        """Resolve S09 ASS subtitles path across VPS Linux and Windows Local filesystems."""
+        return self.resolve_audio_dir_file(raw_subtitles_file, "subtitles.ass")
 
     @property
     def blocks_dir(self) -> Path:

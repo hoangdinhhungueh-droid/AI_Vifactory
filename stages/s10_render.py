@@ -451,7 +451,7 @@ def _validate_and_assemble_video(
     if not s9_sub_path:
         raise MissingSubtitlesError("Stage S10 requires canonical 'subtitles_file' key in S9 payload contract")
 
-    ass_file = Path(s9_sub_path)
+    ass_file = ctx.paths.resolve_subtitles_path(s9_sub_path)
     if not ass_file.exists() or ass_file.stat().st_size == 0:
         raise MissingSubtitlesError(f"Stage S10 requires valid subtitles file at '{ass_file}'")
 
