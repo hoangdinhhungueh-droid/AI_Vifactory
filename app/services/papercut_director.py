@@ -114,13 +114,122 @@ def _is_clause_end(word: str) -> bool:
     return bool(re.search(r"[,;:，；：.!?。？！][\"'’”)]*$", word.strip()))
 
 
+_OUTLET_STUB_RE = re.compile(
+    r"(?:단독\s*보도|보도(?:입니다|했다)?|에\s*따르면|전했습니다|밝혔습니다|reports?|reported|according\s+to|said|announced)[:,.!?\"'’”)]*$",
+    re.IGNORECASE,
+)
+
+
+def _is_outlet_prefix_stub(left_words: List[Dict[str, Any]], beat_start: float) -> bool:
+    """Detects short news-outlet / attribution prefixes that should never form orphan visual cuts."""
+    if not left_words:
+        return True
+    dur = float(left_words[-1]["end"]) - float(beat_start)
+    txt = " ".join(str(w.get("word") or "") for w in left_words).strip()
+    if len(left_words) < 2 or dur < 1.8:
+        return True
+    return len(left_words) <= 4 and bool(_OUTLET_STUB_RE.search(txt))
+
+
+def _choose_sentence_split_index(
+    chunk: List[Dict[str, Any]],
+    chunk_start: float,
+    chunk_end: float,
+    min_fragment_s: float = 1.8,
+) -> int:
+    """Picks highest-priority semantic/acoustic split boundary without stranding short stubs."""
+    n = len(chunk)
+    mid_t = (chunk_start + chunk_end) * 0.5
+    best_key: Optional[tuple[int, int, float]] = None
+    best_idx = n // 2
+
+    for k in range(2, n - 1):
+        left = chunk[:k]
+        right = chunk[k:]
+        split_t = float(left[-1]["end"])
+        left_dur = split_t - chunk_start
+        right_dur = chunk_end - split_t
+        if left_dur < min_fragment_s or right_dur < min_fragment_s:
+            continue
+
+        stub_pen = 1 if _is_outlet_prefix_stub(left, chunk_start) else 0
+        pause_gap = float(right[0]["start"]) - split_t
+        if _is_clause_end(left[-1]["word"]) and stub_pen == 0:
+            tier = 0
+        elif pause_gap >= 0.15 and stub_pen == 0:
+            tier = 1
+        elif stub_pen == 0:
+            tier = 2
+        else:
+            tier = 3
+
+        key = (stub_pen, tier, abs(split_t - mid_t))
+        if best_key is None or key < best_key:
+            best_key = key
+            best_idx = k
+
+    if best_key is not None:
+        return best_idx
+
+    # Fallback when sentence is too short for >=1.8s halves: still keep >=2 words on each side
+    for k in range(2, n - 1):
+        split_t = float(chunk[k - 1]["end"])
+        left_dur = split_t - chunk_start
+        right_dur = chunk_end - split_t
+        if left_dur >= 1.0 and right_dur >= 1.0:
+            stub_pen = 1 if _is_outlet_prefix_stub(chunk[:k], chunk_start) else 0
+            key = (stub_pen, 0 if _is_clause_end(chunk[k - 1]["word"]) else 1, abs(split_t - mid_t))
+            if best_key is None or key < best_key:
+                best_key = key
+                best_idx = k
+
+    return best_idx
+
+
+def _split_long_sentence(
+    sent_words: List[Dict[str, Any]],
+    sent_start: float,
+    sent_end: float,
+    max_beat_s: float,
+) -> List[Dict[str, Any]]:
+    """Recursively splits one oversized sentence at semantic/pause boundaries with 0.0s drift."""
+    chunks: List[tuple[float, float, List[Dict[str, Any]]]] = [(sent_start, sent_end, sent_words)]
+    while any((ce - cs) > max_beat_s and len(ch) >= 4 for cs, ce, ch in chunks):
+        next_chunks: List[tuple[float, float, List[Dict[str, Any]]]] = []
+        changed = False
+        for cs, ce, ch in chunks:
+            if (ce - cs) > max_beat_s and len(ch) >= 4:
+                split_k = _choose_sentence_split_index(ch, cs, ce)
+                split_t = round(float(ch[split_k - 1]["end"]), 3)
+                if cs + 0.4 < split_t < ce - 0.4:
+                    next_chunks.append((cs, split_t, ch[:split_k]))
+                    next_chunks.append((split_t, ce, ch[split_k:]))
+                    changed = True
+                    continue
+            next_chunks.append((cs, ce, ch))
+        chunks = next_chunks
+        if not changed:
+            break
+
+    return [
+        {
+            "start": round(cs, 3),
+            "end": round(ce, 3),
+            "duration_sec": round(ce - cs, 3),
+            "narration": " ".join(x["word"] for x in ch).strip(),
+            "words": list(ch),
+        }
+        for cs, ce, ch in chunks
+    ]
+
+
 def segment_transcript_into_beats(
     transcript_segments: List[Dict[str, Any]],
     max_duration_sec: Optional[float] = None,
     min_beat_s: float = 2.4,
-    max_beat_s: float = 3.85,
+    max_beat_s: float = 5.8,
 ) -> List[Dict[str, Any]]:
-    """Partitions Whisper words into contiguous 1-beat = 1-visual-cut diorama segments."""
+    """Partitions Whisper words into whole-sentence diorama beats with zero cross-sentence merges."""
     words = _flatten_words(transcript_segments)
     if not words:
         raise ValueError("[papercut_director] transcript_segments must contain timed words")
@@ -149,86 +258,42 @@ def segment_transcript_into_beats(
         raise ValueError("[papercut_director] No words remain after applying max_duration_sec cap")
 
     total_dur = round(float(words[-1]["end"]), 3)
-    beats: List[Dict[str, Any]] = []
-    cur_group: List[Dict[str, Any]] = []
-    beat_start = 0.0
-
+    sentence_groups: List[List[Dict[str, Any]]] = []
+    cur_sent: List[Dict[str, Any]] = []
     for idx, w in enumerate(words):
-        cur_group.append(w)
-        span = w["end"] - beat_start
-        remaining_words = len(words) - 1 - idx
-        remaining_time = total_dur - w["end"]
-        can_flush = span >= min_beat_s and (remaining_time >= min_beat_s or remaining_words == 0)
-        must_flush = span >= max_beat_s and (remaining_time >= min_beat_s * 0.75 or remaining_words == 0)
+        cur_sent.append(w)
+        if idx == len(words) - 1 or _is_sentence_end(w["word"]):
+            sentence_groups.append(cur_sent)
+            cur_sent = []
 
-        flush = False
-        if remaining_words == 0:
-            flush = True
-        elif can_flush and _is_sentence_end(w["word"]):
-            flush = True
-        elif can_flush and span >= 2.7 and _is_clause_end(w["word"]):
-            flush = True
-        elif must_flush:
-            flush = True
-
-        if flush and cur_group:
-            end_t = round(total_dur if remaining_words == 0 else float(w["end"]), 3)
-            beats.append({
-                "idx": len(beats),
-                "scene_id": f"SCENE_{len(beats) + 1:02d}",
-                "start": round(beat_start, 3),
-                "end": end_t,
-                "duration_sec": round(end_t - beat_start, 3),
-                "narration": " ".join(x["word"] for x in cur_group).strip(),
-                "words": list(cur_group),
-            })
-            cur_group = []
-            beat_start = end_t
-
-    # Enforce <= max_beat_s by splitting any oversized multi-word beat at measured word boundaries
-    normalized_beats: List[Dict[str, Any]] = []
-    cap_beat_s = min(max_beat_s, 3.85)
-    for b in beats:
-        b_words = b.get("words") or []
-        if b["duration_sec"] > max_beat_s and len(b_words) >= 3:
-            chunks: List[List[Dict[str, Any]]] = [b_words]
-            while any((ch[-1]["end"] - ch[0]["start"]) > cap_beat_s and len(ch) >= 3 for ch in chunks):
-                next_chunks: List[List[Dict[str, Any]]] = []
-                for ch in chunks:
-                    if (ch[-1]["end"] - ch[0]["start"]) > cap_beat_s and len(ch) >= 3:
-                        mid_i = len(ch) // 2
-                        next_chunks.append(ch[:mid_i])
-                        next_chunks.append(ch[mid_i:])
-                    else:
-                        next_chunks.append(ch)
-                if len(next_chunks) == len(chunks):
-                    break
-                chunks = next_chunks
-
-            cur_s = float(b["start"])
-            for c_idx, ch in enumerate(chunks):
-                c_end = float(b["end"]) if c_idx == len(chunks) - 1 else round(float(ch[-1]["end"]), 3)
-                normalized_beats.append({
-                    "idx": len(normalized_beats),
-                    "scene_id": f"SCENE_{len(normalized_beats) + 1:02d}",
-                    "start": round(cur_s, 3),
-                    "end": round(c_end, 3),
-                    "duration_sec": round(c_end - cur_s, 3),
-                    "narration": " ".join(x["word"] for x in ch).strip(),
-                    "words": list(ch),
-                })
-                cur_s = round(c_end, 3)
+    raw_beats: List[Dict[str, Any]] = []
+    cur_start = 0.0
+    for s_idx, sent in enumerate(sentence_groups):
+        is_last = s_idx == len(sentence_groups) - 1
+        sent_end = total_dur if is_last else round(float(sent[-1]["end"]), 3)
+        if (sent_end - cur_start) > max_beat_s and len(sent) >= 4:
+            raw_beats.extend(_split_long_sentence(sent, cur_start, sent_end, max_beat_s=max_beat_s))
         else:
-            normalized_beats.append({
-                "idx": len(normalized_beats),
-                "scene_id": f"SCENE_{len(normalized_beats) + 1:02d}",
-                "start": b["start"],
-                "end": b["end"],
-                "duration_sec": b["duration_sec"],
-                "narration": b["narration"],
-                "words": b_words,
+            raw_beats.append({
+                "start": round(cur_start, 3),
+                "end": round(sent_end, 3),
+                "duration_sec": round(sent_end - cur_start, 3),
+                "narration": " ".join(x["word"] for x in sent).strip(),
+                "words": list(sent),
             })
+        cur_start = round(sent_end, 3)
 
+    normalized_beats: List[Dict[str, Any]] = []
+    for idx, b in enumerate(raw_beats):
+        normalized_beats.append({
+            "idx": idx,
+            "scene_id": f"SCENE_{idx + 1:02d}",
+            "start": b["start"],
+            "end": b["end"],
+            "duration_sec": b["duration_sec"],
+            "narration": b["narration"],
+            "words": b["words"],
+        })
     return normalized_beats
 
 
@@ -268,11 +333,14 @@ def _render_video_prompt(
         if ln.strip() and not ln.strip().startswith("#")
     ]
     joined = " ".join(body_lines)
-    return (
+    rendered = (
         joined.replace("{layers_desc}", layers_desc)
         .replace("{story_action}", action_text)
         .replace("{mechanism_desc}", action_text)
     )
+    if len(rendered) > 1350:
+        rendered = _truncate_whole_words(rendered, 1300) + ", zero morphing, zero added text"
+    return rendered
 
 
 def _truncate_whole_words(text: str, max_len: int = 44) -> str:
@@ -410,9 +478,24 @@ def audit_papercut_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
             violations.append(f"Scene {i} image_prompt duplicates previous scene")
         prev_prompt = img_low
 
-        vid_p = str(sc.get("video_prompt") or "").lower()
+        vid_raw = str(sc.get("video_prompt") or "").strip()
+        vid_p = vid_raw.lower()
         if "locked" not in vid_p or ("back to front" not in vid_p and "back-to-front" not in vid_p):
             violations.append(f"Scene {i} video_prompt missing locked camera or back-to-front assembly")
+        if len(vid_raw) > 1400:
+            violations.append(f"Scene {i} video_prompt exceeds 1400 chars ({len(vid_raw)})")
+
+        if len(scenes) > 1 and (en - st) < 1.0:
+            violations.append(f"Scene {i} duration {(en - st):.3f}s is an ultra-short fragment (< 1.0s)")
+
+        narr_txt = str(sc.get("narration") or "").strip()
+        if narr_txt and re.search(r"(?<![A-Z0-9])[.!?。？！][\"'’”)]*\s+\S", narr_txt):
+            violations.append(f"Scene {i} narration merges multiple sentences")
+
+        if "beat" in sc:
+            raw_beat = sc.get("beat")
+            if not (isinstance(raw_beat, int) and not isinstance(raw_beat, bool) and 1 <= raw_beat <= 5):
+                violations.append(f"Scene {i} beat {raw_beat!r} out of canonical 1..5 range")
 
         stat_tag = sc.get("stat_callout")
         if stat_tag is not None and len(str(stat_tag).strip()) > 16:
@@ -682,13 +765,13 @@ def direct_papercut_stopmotion_plan(
             raw_img_prompt = f"Wide 16:9 2.5D multi-plane layered papercut cardstock diorama: {raw_img_prompt}"
         img_prompt = _clean_prompt_text(raw_img_prompt)
 
-        raw_vid_p = str(llm_sc.get("video_prompt") or "").strip()
+        raw_vid_p = re.sub(r"\s+", " ", str(llm_sc.get("video_prompt") or "")).strip()
         raw_vid_low = raw_vid_p.lower()
-        if (
-            len(raw_vid_p) >= 90
-            and "locked" in raw_vid_low
-            and ("back to front" in raw_vid_low or "back-to-front" in raw_vid_low)
-        ):
+        if len(raw_vid_p) >= 60:
+            if "locked" not in raw_vid_low or ("back to front" not in raw_vid_low and "back-to-front" not in raw_vid_low):
+                raw_vid_p = f"Strictly locked static tripod camera, back-to-front cardstock snap assembly: {raw_vid_p}"
+            if len(raw_vid_p) > 1350:
+                raw_vid_p = _truncate_whole_words(raw_vid_p, 1300) + ", zero added text, zero logos"
             vid_prompt = raw_vid_p
         else:
             vid_prompt = _render_video_prompt(layers, video_template, story_action=story_action)
@@ -703,14 +786,20 @@ def direct_papercut_stopmotion_plan(
                 last_stamp_idx = idx
 
         cam_meta = _CAMERA_METADATA_CYCLE[idx % len(_CAMERA_METADATA_CYCLE)]
-        depth_motion = _DEPTH_MOTION_CYCLE[idx % len(_DEPTH_MOTION_CYCLE)]
+        depth_motion = "locked_hero"
         trans_type = _TRANSITION_CYCLE[idx % len(_TRANSITION_CYCLE)]
         sc_id = beat["scene_id"]
+        raw_llm_beat = llm_sc.get("beat")
+        beat_num = (
+            int(raw_llm_beat)
+            if isinstance(raw_llm_beat, (int, float)) and not isinstance(raw_llm_beat, bool) and 1 <= int(raw_llm_beat) <= 5
+            else min(5, 1 + (idx * 5) // max(1, len(beats)))
+        )
 
         directed_scenes.append({
             "idx": idx,
             "scene_id": sc_id,
-            "beat": int(llm_sc.get("beat") or min(5, 1 + (idx * 5) // max(1, len(beats)))),
+            "beat": beat_num,
             "start": beat["start"],
             "end": beat["end"],
             "duration_sec": beat["duration_sec"],
@@ -806,6 +895,7 @@ def write_papercut_outputs(episode_dir: Path, plan: Dict[str, Any]) -> Dict[str,
     flow_clips = []
     for idx, sc in enumerate(scenes):
         sc_id = sc["scene_id"]
+        slot = FLOW_ACCOUNTS[idx % len(FLOW_ACCOUNTS)]
         flow_clips.append({
             "scene_id": sc_id,
             "output_filename": f"clip_{sc_id.lower()}.mp4",
@@ -813,13 +903,15 @@ def write_papercut_outputs(episode_dir: Path, plan: Dict[str, Any]) -> Dict[str,
             "video_prompt": sc["video_prompt"],
             "narration": sc["narration"],
             "duration_sec": sc["duration_sec"],
-            "account_slot": FLOW_ACCOUNTS[idx % len(FLOW_ACCOUNTS)],
+            "account_slot": slot,
+            "flow_slot": slot,
         })
 
     manifest_obj = {
         "schema_version": "flow_video_manifest.v1",
         "episode_id": plan["run_id"],
         "engine": "papercut_stopmotion",
+        "accounts_used": list(FLOW_ACCOUNTS),
         "total_clips": len(flow_clips),
         "clips": flow_clips,
     }

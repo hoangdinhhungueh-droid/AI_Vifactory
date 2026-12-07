@@ -60,6 +60,13 @@ ACCOUNT_POOL = [
         "name": "Hung Hoang Dinh",
         "profile_dir": r"C:\Users\hunghd2\AppData\Local\Google\Chrome\User Data\Profile 7",
         "status": "configured"
+    },
+    {
+        "id": "acc_08",
+        "email": "hoangdinhhung.mm@gmail.com",
+        "name": "Đình Hưng Hoàng",
+        "profile_dir": r"C:\Users\hunghd2\.gemini\profiles\acc_08",
+        "status": "configured"
     }
 ]
 

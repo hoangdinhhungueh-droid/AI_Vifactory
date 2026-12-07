@@ -5,9 +5,12 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List
+
+import pytest
 
 
 def _sample_whisper_segments(total_sec: float = 90.0) -> List[Dict[str, Any]]:
@@ -98,7 +101,7 @@ def test_papercut_orchestrator_wiring_and_run_context(tmp_path: Path) -> None:
 
 
 def test_segment_transcript_into_beats_honors_max_duration() -> None:
-    """Segments Whisper transcript into forward-only <=3.95s beats and honors --max-duration."""
+    """Segments Whisper transcript into forward-only whole-thought beats and honors --max-duration."""
     from app.services.papercut_director import segment_transcript_into_beats
 
     segs = _sample_whisper_segments(total_sec=90.0)
@@ -110,7 +113,7 @@ def test_segment_transcript_into_beats_honors_max_duration() -> None:
     for idx, beat in enumerate(beats):
         assert beat["idx"] == idx
         assert beat["scene_id"] == f"SCENE_{idx + 1:02d}"
-        assert 0.5 < beat["duration_sec"] <= 4.3
+        assert 0.5 < beat["duration_sec"] <= 6.2
         if idx > 0:
             assert beat["start"] >= beats[idx - 1]["end"] - 0.05
 
@@ -531,3 +534,229 @@ def test_papercut_v31_watermark_crop_and_luma_exposure_guard(tmp_path: Path) -> 
     center_luma = float(arr[300:780, 500:1420].mean())
     assert star_region_max < 105.0, f"Corner star leaked after delogo: star_region_max={star_region_max}"
     assert center_luma > 46.0, f"Dark scene was not lifted enough: center_luma={center_luma}"
+
+
+def test_papercut_stage_list_preserves_voice_first_order_on_only_s07() -> None:
+    """Regression guard: --only s07_image_gen on papercut_stopmotion must keep S09 upstream of S07."""
+    from core.contracts.stages import StageID
+    from orchestrator.run_pipeline import PAPERCUT_STOPMOTION_STAGES, resolve_stage_list
+
+    routed_s07 = resolve_stage_list(
+        config_name="prod",
+        dry_run=False,
+        preset_name="papercut_stopmotion",
+        only_stage="s07_image_gen",
+    )
+    assert routed_s07 == list(PAPERCUT_STOPMOTION_STAGES)
+    assert routed_s07.index(StageID.S9_VOICE_TTS) < routed_s07.index(StageID.S7_IMAGE_GEN)
+
+    routed_s06 = resolve_stage_list(
+        config_name="prod",
+        dry_run=False,
+        preset_name="papercut_stopmotion",
+        only_stage="s06_critic_visual",
+    )
+    assert routed_s06 == list(StageID)
+
+
+def test_segment_transcript_into_beats_zero_cross_sentence_merges_and_no_outlet_stubs() -> None:
+    """Verifies sentence-boundary preservation, semantic split priority, and 0.0s timeline continuity."""
+    from app.services.papercut_director import segment_transcript_into_beats
+
+    def _timed(tokens: List[tuple[str, float, float]]) -> List[Dict[str, Any]]:
+        return [{"word": w, "start": s, "end": e} for w, s, e in tokens]
+
+    segs = [
+        {
+            "start": 0.0,
+            "end": 3.4,
+            "text": "First short verdict.",
+            "words": _timed([
+                ("First", 0.0, 0.9),
+                ("short", 0.9, 1.9),
+                ("verdict.", 1.9, 3.4),
+            ]),
+        },
+        {
+            "start": 3.4,
+            "end": 12.2,
+            "text": "파이낸셜뉴스 보도입니다, 밤사이 긴급 소환이 내려졌으며, 감사팀은 모든 장부를 회수했습니다.",
+            "words": _timed([
+                ("파이낸셜뉴스", 3.4, 4.1),
+                ("보도입니다,", 4.1, 4.7),
+                ("밤사이", 4.7, 5.8),
+                ("긴급", 5.8, 6.9),
+                ("소환이", 6.9, 8.0),
+                ("내려졌으며,", 8.0, 9.1),
+                ("감사팀은", 9.2, 10.1),
+                ("모든", 10.1, 10.8),
+                ("장부를", 10.8, 11.5),
+                ("회수했습니다.", 11.5, 12.2),
+            ]),
+        },
+        {
+            "start": 12.2,
+            "end": 15.0,
+            "text": "Second short line.",
+            "words": _timed([
+                ("Second", 12.2, 13.1),
+                ("short", 13.1, 14.0),
+                ("line.", 14.0, 15.0),
+            ]),
+        },
+    ]
+
+    beats = segment_transcript_into_beats(segs, min_beat_s=2.4, max_beat_s=5.8)
+    assert len(beats) == 4
+    assert beats[0]["start"] == 0.0
+    assert beats[-1]["end"] == 15.0
+
+    for idx, beat in enumerate(beats):
+        assert not re.search(r"(?<![A-Z0-9])[.!?。？！][\"'’”)]*\s+\S", beat["narration"])
+        assert beat["narration"].strip() != "파이낸셜뉴스 보도입니다,"
+        assert beat["duration_sec"] >= 1.8
+        assert len(beat["words"]) >= 2
+        if idx > 0:
+            assert beat["start"] == beats[idx - 1]["end"]
+
+
+def test_audit_papercut_plan_rejects_fragments_sentence_merges_and_bad_beats(tmp_path: Path) -> None:
+    """Verifies fail-closed audit blocks <1.0s fragments, cross-sentence merges, bad beats, and long video prompts."""
+    from app.services.papercut_director import audit_papercut_plan, direct_papercut_stopmotion_plan
+
+    segs = _sample_whisper_segments(total_sec=36.0)
+    audio_path = tmp_path / "voice_narration.mp3"
+    audio_path.write_bytes(b"ID3" + b"\x00" * 256)
+
+    clean_plan = direct_papercut_stopmotion_plan(
+        run_id="KR_EP9998_audit_guard",
+        transcript_segments=segs,
+        audio_path=audio_path,
+        market="KR",
+        title="Audit Guard",
+        dry_run=True,
+    )
+    assert clean_plan["audit"]["passed"] is True
+    for sc in clean_plan["scenes"]:
+        assert 1 <= sc["beat"] <= 5
+        assert sc["depth_motion"] == "locked_hero"
+        assert len(sc["video_prompt"]) <= 1400
+
+    # 1. Cross-sentence merge
+    bad_merge = json.loads(json.dumps(clean_plan))
+    bad_merge["scenes"][0]["narration"] = "Sentence one closed. Sentence two merged."
+    res_merge = audit_papercut_plan(bad_merge)
+    assert res_merge["passed"] is False
+    assert any("merges multiple sentences" in v for v in res_merge["violations"])
+
+    # 2. Bad beat out of 1..5
+    bad_beat = json.loads(json.dumps(clean_plan))
+    bad_beat["scenes"][0]["beat"] = 25
+    res_beat = audit_papercut_plan(bad_beat)
+    assert res_beat["passed"] is False
+    assert any("1..5" in v for v in res_beat["violations"])
+
+    # 3. Ultra-short <1.0s fragment when total scenes > 1
+    bad_frag = json.loads(json.dumps(clean_plan))
+    bad_frag["scenes"][0]["start"] = 0.0
+    bad_frag["scenes"][0]["end"] = 0.32
+    bad_frag["scenes"][1]["start"] = 0.32
+    res_frag = audit_papercut_plan(bad_frag)
+    assert res_frag["passed"] is False
+    assert any("< 1.0s" in v for v in res_frag["violations"])
+
+    # 4. Oversized video_prompt > 1400 chars
+    bad_prompt = json.loads(json.dumps(clean_plan))
+    bad_prompt["scenes"][0]["video_prompt"] = (
+        "Strictly locked static camera back-to-front cardstock layer movement " + ("cardstock fold " * 110)
+    )
+    res_prompt = audit_papercut_plan(bad_prompt)
+    assert res_prompt["passed"] is False
+    assert any("1400 chars" in v for v in res_prompt["violations"])
+
+
+def test_s08_papercut_dispatcher_failure_raises_gate_error_with_timeout(tmp_path: Path) -> None:
+    """Verifies S08 raises GateError (never RuntimeError) and passes timeout=7200 on Flow failure or hang."""
+    from core.config import RunContext, load_profile
+    from core.gates import GateError
+    from core.paths import RunPaths
+    from core.run_manifest import RunManifest
+    from stages.s08_video_gen import _run_papercut_flow_video_stage
+
+    cfg = load_profile("prod")
+    ep_root = tmp_path / "KR_EP9997_s08_guard"
+    paths = RunPaths(ep_root)
+    paths.ensure_dirs()
+    manifest = RunManifest.load_or_create(paths, profile="prod")
+    ctx = RunContext(run_id="KR_EP9997_s08_guard", paths=paths, manifest=manifest, config=cfg)
+
+    (ep_root / "papercut_plan.json").write_text(
+        json.dumps({"scenes": [{"scene_id": "SCENE_01", "duration_sec": 3.5}]}),
+        encoding="utf-8",
+    )
+    (ep_root / "flow_video_manifest.json").write_text(
+        json.dumps({"clips": [{"scene_id": "SCENE_01", "prompt": "locked back-to-front"}]}),
+        encoding="utf-8",
+    )
+    (paths.composite_seeds_dir / "composite_scene_01.png").write_bytes(b"\x89PNG" + b"\x00" * 1200)
+
+    seen_timeouts: List[Any] = []
+
+    def _fail_run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen_timeouts.append(kwargs.get("timeout"))
+        return subprocess.CompletedProcess(args=args[0] if args else [], returncode=1)
+
+    def _timeout_run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen_timeouts.append(kwargs.get("timeout"))
+        raise subprocess.TimeoutExpired(cmd="flow_video_dispatcher.py", timeout=7200)
+
+    orig_run = subprocess.run
+    try:
+        subprocess.run = _fail_run  # type: ignore[assignment]
+        with pytest.raises(GateError):
+            _run_papercut_flow_video_stage(ctx, start_ts=0.0)
+        assert seen_timeouts == [7200]
+
+        subprocess.run = _timeout_run  # type: ignore[assignment]
+        with pytest.raises(GateError):
+            _run_papercut_flow_video_stage(ctx, start_ts=0.0)
+        assert seen_timeouts == [7200, 7200]
+    finally:
+        subprocess.run = orig_run
+
+
+def test_canonical_flow_account_ssot_parity(tmp_path: Path) -> None:
+    """Verifies all pipeline modules consume CANONICAL_FLOW_ACCOUNTS from core.config with zero drift."""
+    from app.services.papercut_director import direct_papercut_stopmotion_plan, write_papercut_outputs
+    from app.services.unified_vox_director import FLOW_ACCOUNTS as UNIFIED_ACCOUNTS
+    from app.services.vox_continuous_director_engine import FLOW_ACCOUNTS as CONTINUOUS_ACCOUNTS
+    from core.config import CANONICAL_DISABLED_FLOW_ACCOUNTS, CANONICAL_FLOW_ACCOUNTS, VideoGenConfig
+    from scripts.flow_video_dispatcher import DISABLED_ACCOUNTS as DISPATCHER_DISABLED
+    from stages.s05_director_plan import FLOW_ACCOUNTS as S05_ACCOUNTS
+
+    canonical_list = list(CANONICAL_FLOW_ACCOUNTS)
+    assert VideoGenConfig().account_pool == canonical_list
+    assert S05_ACCOUNTS == canonical_list
+    assert UNIFIED_ACCOUNTS == canonical_list
+    assert CONTINUOUS_ACCOUNTS == canonical_list
+    assert set(DISPATCHER_DISABLED.keys()) == set(CANONICAL_DISABLED_FLOW_ACCOUNTS.keys())
+    for disabled_acc in CANONICAL_DISABLED_FLOW_ACCOUNTS:
+        assert disabled_acc not in CANONICAL_FLOW_ACCOUNTS
+
+    audio_path = tmp_path / "voice_narration.mp3"
+    audio_path.write_bytes(b"ID3" + b"\x00" * 256)
+    plan = direct_papercut_stopmotion_plan(
+        run_id="KR_EP9996_ssot_test",
+        transcript_segments=_sample_whisper_segments(total_sec=24.0),
+        audio_path=audio_path,
+        market="KR",
+        title="SSOT Parity",
+        dry_run=True,
+    )
+    out_paths = write_papercut_outputs(tmp_path, plan)
+    flow_manifest = json.loads(out_paths["flow_video_manifest"].read_text(encoding="utf-8"))
+    assert flow_manifest["accounts_used"] == canonical_list
+    for clip in flow_manifest["clips"]:
+        assert clip["account_slot"] in canonical_list
+        assert clip["flow_slot"] == clip["account_slot"]
+

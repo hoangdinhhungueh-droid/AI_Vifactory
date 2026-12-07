@@ -32,14 +32,16 @@ except Exception as _reconf_err:
     logger.debug(f"stdout reconfigure notice: {_reconf_err}")
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from core.config import CANONICAL_DISABLED_FLOW_ACCOUNTS, CANONICAL_FLOW_PRIORITY_ORDER
+
 PROFILES_BASE_DIR = Path(r"C:\Users\hunghd2\.gemini\profiles")
 IMAGE_PROFILE_DIR = Path(r"C:\Users\hunghd2\.gemini\browser_profile")
 
 # Danh sách tài khoản vô hiệu hóa / hết hạn Pro (Loại bỏ 100% khỏi vòng xoay để chống kẹt)
-DISABLED_ACCOUNTS = {
-    'acc_01': 'Hết gói Pro (Free 50 credits/ngày) / Đã tắt khỏi vòng xoay Omni để chống lỗi',
-    'acc_05': 'Bị rớt gói Pro / Đã tắt khỏi vòng xoay Omni để chống lỗi'
-}
+DISABLED_ACCOUNTS = dict(CANONICAL_DISABLED_FLOW_ACCOUNTS)
 
 class FlowQuotaExhaustedError(RuntimeError):
     """Exception raised when Google Flow video generation credits/quota is exhausted."""
@@ -1199,7 +1201,7 @@ def main():
         sys.exit(0)
 
     # Thứ tự hạm đội ưu tiên đã xác thực đăng nhập Google Flow (chỉ giữ 6 tài khoản còn gói Pro)
-    verified_order = ['acc_08', 'acc_04', 'acc_02', 'acc_07', 'acc_03', 'acc_06']
+    verified_order = list(CANONICAL_FLOW_PRIORITY_ORDER)
     available_accs = [a for a in verified_order if a in PROFILES and a not in DISABLED_ACCOUNTS]
 
     # Nếu user chỉ định --acc cụ thể: kiểm tra tài khoản có bị vô hiệu hóa / hết Pro không

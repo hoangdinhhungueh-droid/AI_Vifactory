@@ -30,12 +30,6 @@ PROFILES_BASE_DIR = Path.home() / ".gemini" / "profiles"
 DEFAULT_IMAGE_PROFILE_DIR = Path.home() / ".gemini" / "browser_profile"
 
 FLEET_PROFILES = {
-    'acc_01': {
-        'id': 'acc_01',
-        'path': DEFAULT_IMAGE_PROFILE_DIR,
-        'email': 'hoangdinhhung.ueh@gmail.com',
-        'name': 'Hưng Hoàng Đình'
-    },
     'acc_02': {
         'id': 'acc_02',
         'path': PROFILES_BASE_DIR / 'acc_02',
@@ -60,11 +54,23 @@ FLEET_PROFILES = {
         'email': 'untoldstorieskr@gmail.com',
         'name': 'Hưng Hoàng'
     },
+    'acc_06': {
+        'id': 'acc_06',
+        'path': PROFILES_BASE_DIR / 'acc_06',
+        'email': 'untoldstoriesjp@gmail.com',
+        'name': 'Hung Hoang'
+    },
     'acc_07': {
         'id': 'acc_07',
         'path': PROFILES_BASE_DIR / 'acc_07',
         'email': 'hunghoangdinh090@gmail.com',
         'name': 'Hung Hoang Dinh'
+    },
+    'acc_08': {
+        'id': 'acc_08',
+        'path': PROFILES_BASE_DIR / 'acc_08',
+        'email': 'hoangdinhhung.mm@gmail.com',
+        'name': 'Đình Hưng Hoàng'
     }
 }
 
@@ -277,12 +283,20 @@ def get_fleet_accounts(start_acc="all") -> list[str]:
                 data = json.load(f)
             _rec = data.get("recommended_next_acc")
             accs = data.get("accounts", {})
-            ready_accs = [k for k, v in accs.items() if v.get("status") == "READY" and k in FLEET_PROFILES]
-            cooling_accs = [k for k, v in accs.items() if v.get("status") != "READY" and k in FLEET_PROFILES]
-            verified_priority = ["acc_03", "acc_04", "acc_07", "acc_05", "acc_02"]
+            disabled_keys = {
+                k for k, v in accs.items()
+                if v.get("status") == "DISABLED" or v.get("enabled") is False
+            }
+            active_keys = [k for k in all_keys if k not in disabled_keys]
+            ready_accs = [k for k, v in accs.items() if v.get("status") == "READY" and k in active_keys]
+            cooling_accs = [
+                k for k, v in accs.items()
+                if v.get("status") != "READY" and k in active_keys
+            ]
+            verified_priority = ["acc_08", "acc_03", "acc_04", "acc_07", "acc_02", "acc_06"]
             top_accs = [a for a in verified_priority if a in ready_accs]
             other_ready = [a for a in ready_accs if a not in top_accs]
-            ordered = top_accs + other_ready + [k for k in all_keys if k not in ready_accs and k not in cooling_accs] + cooling_accs
+            ordered = top_accs + other_ready + [k for k in active_keys if k not in ready_accs and k not in cooling_accs] + cooling_accs
             return ordered
         except Exception as _fe:
             logger.debug(f"Fleet JSON parse notice: {_fe}")

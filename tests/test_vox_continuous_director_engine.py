@@ -5,6 +5,7 @@
 import json
 import pytest
 from pathlib import Path
+from core.config import CANONICAL_FLOW_ACCOUNTS
 from app.services.vox_continuous_director_engine import (
     generate_continuous_director_plan,
     generate_7acc_flow_manifest,
@@ -52,10 +53,11 @@ def mock_episode_dir(tmp_path):
 
 
 def test_flow_accounts_has_6_accounts():
-    """Verify that FLOW_ACCOUNTS contains active accounts (excluding disabled acc_06)."""
+    """Verify that FLOW_ACCOUNTS matches CANONICAL_FLOW_ACCOUNTS (excluding disabled acc_01 & acc_05)."""
     assert len(FLOW_ACCOUNTS) == 6
-    expected = ["acc_01", "acc_02", "acc_03", "acc_04", "acc_05", "acc_07"]
-    assert FLOW_ACCOUNTS == expected
+    assert FLOW_ACCOUNTS == list(CANONICAL_FLOW_ACCOUNTS)
+    assert "acc_01" not in FLOW_ACCOUNTS
+    assert "acc_05" not in FLOW_ACCOUNTS
 
 
 def test_continuous_director_plan_generation(mock_episode_dir):

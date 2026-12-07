@@ -250,6 +250,38 @@ def execute_youtube_upload(ctx: RunContext, final_mp4: Optional[Path] = None) ->
         }
 
 
+def resolve_stage_list(
+    config_name: str,
+    dry_run: bool,
+    preset_name: Optional[str],
+    only_stage: Optional[str] = None,
+    from_stage: Optional[str] = None,
+    effective_to: Optional[str] = None,
+) -> list[StageID]:
+    """Resolve ordered StageID list without misrouting papercut S07 to legacy order."""
+    papercut_excluded_legacy_tokens = {
+        StageID.S6_CRITIC_VISUAL.value,
+        "s06", "s6", "critic_visual",
+    }
+    voice_first_legacy_tokens = papercut_excluded_legacy_tokens | {
+        StageID.S7_IMAGE_GEN.value,
+        "s07", "s7", "image_gen",
+    }
+    target_tokens = [
+        (tok or "").strip().lower()
+        for tok in (only_stage, from_stage, effective_to)
+        if tok
+    ]
+    if config_name == "prod" and not dry_run and preset_name == "papercut_stopmotion":
+        if not any(tok in papercut_excluded_legacy_tokens for tok in target_tokens):
+            return list(PAPERCUT_STOPMOTION_STAGES)
+        return list(StageID)
+
+    explicit_legacy_target = any(tok in voice_first_legacy_tokens for tok in target_tokens)
+    use_voice_first = bool(config_name == "prod" and not dry_run and not explicit_legacy_target)
+    return list(PAPERTRAILS_VOICE_FIRST_STAGES) if use_voice_first else list(StageID)
+
+
 def execute_pipeline(
     profile_name: str = "prod",
     run_id: Optional[str] = None,
@@ -411,25 +443,13 @@ def execute_pipeline(
             logger.warning(f"[HG4] Telegram notification notice: {_tg_err}")
         return 0
 
-    legacy_stage_tokens = {
-        StageID.S6_CRITIC_VISUAL.value, StageID.S7_IMAGE_GEN.value,
-        "s06", "s07", "s6", "s7", "critic_visual", "image_gen",
-    }
-    explicit_legacy_target = any(
-        (tok or "").strip().lower() in legacy_stage_tokens
-        for tok in (only_stage, from_stage, effective_to)
-    )
-    use_papercut = bool(
-        config.name == "prod"
-        and not dry_run
-        and not explicit_legacy_target
-        and preset_name == "papercut_stopmotion"
-    )
-    use_voice_first = bool(config.name == "prod" and not dry_run and not explicit_legacy_target and not use_papercut)
-    stage_list = (
-        list(PAPERCUT_STOPMOTION_STAGES)
-        if use_papercut
-        else (list(PAPERTRAILS_VOICE_FIRST_STAGES) if use_voice_first else list(StageID))
+    stage_list = resolve_stage_list(
+        config_name=config.name,
+        dry_run=dry_run,
+        preset_name=preset_name,
+        only_stage=only_stage,
+        from_stage=from_stage,
+        effective_to=effective_to,
     )
     start_idx = 0
     if from_stage:

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from core.config import RunContext
+from core.config import CANONICAL_FLOW_ACCOUNTS, RunContext
 from core.contracts.stages import (
     AssetRegistry,
     AssetRegistryItem,
@@ -46,7 +46,7 @@ __all__ = [
     "FLOW_ACCOUNTS"
 ]
 
-FLOW_ACCOUNTS: List[str] = ["acc_02", "acc_03", "acc_04", "acc_06", "acc_07", "acc_08"]
+FLOW_ACCOUNTS: List[str] = list(CANONICAL_FLOW_ACCOUNTS)
 
 CANONICAL_DOCUMENTARY_CAMERA_DIRECTIVES: List[str] = [
     "TOP_DOWN_TRACKING",
@@ -1374,7 +1374,7 @@ def run(ctx: RunContext) -> StageArtifact:
         import hashlib
         prompt_sha256 = hashlib.sha256(master_prompt_path.read_bytes()).hexdigest()
 
-    acc_pool = ctx.config.video_generation.account_pool or ["acc_01"]
+    acc_pool = ctx.config.video_generation.account_pool or list(CANONICAL_FLOW_ACCOUNTS)
     total_sc = len(raw_scenes)
     scenes: List[Scene] = []
     prev_scene: Optional[Scene] = None

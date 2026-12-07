@@ -17,6 +17,28 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.paths import RunPaths
 from core.run_manifest import RunManifest
 
+# Single Source of Truth for active Google Flow AI Pro fleet (Rule 125)
+CANONICAL_FLOW_ACCOUNTS: tuple[str, ...] = (
+    "acc_02",
+    "acc_03",
+    "acc_04",
+    "acc_06",
+    "acc_07",
+    "acc_08",
+)
+CANONICAL_FLOW_PRIORITY_ORDER: tuple[str, ...] = (
+    "acc_08",
+    "acc_04",
+    "acc_02",
+    "acc_07",
+    "acc_03",
+    "acc_06",
+)
+CANONICAL_DISABLED_FLOW_ACCOUNTS: dict[str, str] = {
+    "acc_01": "Hết gói Pro (Free 50 credits/ngày) / Đã tắt khỏi vòng xoay Omni để chống lỗi",
+    "acc_05": "Bị rớt gói Pro / Đã tắt khỏi vòng xoay Omni để chống lỗi",
+}
+
 
 class LimitsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -30,7 +52,7 @@ class VideoGenConfig(BaseModel):
     model: Literal["omni", "veo"] = "omni"
     aspect: Literal["16:9", "9:16", "1:1"] = "16:9"
     duration_per_clip_sec: float = 10.0
-    account_pool: List[str] = Field(default_factory=lambda: ["acc_01"])
+    account_pool: List[str] = Field(default_factory=lambda: list(CANONICAL_FLOW_ACCOUNTS))
     circuit_breaker_threshold: int = 7
 
 

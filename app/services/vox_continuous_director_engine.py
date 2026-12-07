@@ -26,9 +26,13 @@ logger = logging.getLogger("vf.vox_continuous_director")
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s][%(levelname)s] %(message)s")
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-# 7 Confirmed Physical Accounts for Google Flow Veo 3.1 Fast rotation
-FLOW_ACCOUNTS = ["acc_01", "acc_02", "acc_03", "acc_04", "acc_05", "acc_07"]
+from core.config import CANONICAL_FLOW_ACCOUNTS
+
+# 6 Confirmed Physical Accounts for Google Flow Veo 3.1 Fast rotation (acc_01 & acc_05 disabled)
+FLOW_ACCOUNTS = list(CANONICAL_FLOW_ACCOUNTS)
 
 # Signature Vox Color Palette
 VOX_PALETTE = {

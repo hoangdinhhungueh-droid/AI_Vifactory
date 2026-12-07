@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from core.config import RunContext
+from core.config import CANONICAL_FLOW_PRIORITY_ORDER, RunContext
 from core.contracts.stages import Provenance, StageArtifact, StageID, VideoAsset
 from core.gates import GateError, compute_file_sha256, emit_artifact
 from tools.codemap.runtime import pipeline_stage
@@ -373,8 +373,9 @@ def _run_papercut_flow_video_stage(ctx: RunContext, start_ts: float) -> StageArt
     if missing_scenes:
         manifest_path = ctx.paths.root / "flow_video_manifest.json"
         if not manifest_path.exists():
-            raise FileNotFoundError(
-                f"[s08_video_gen] Missing flow_video_manifest.json at '{manifest_path}'. Run S05 first."
+            raise GateError(
+                STAGE,
+                f"[s08_video_gen] Missing flow_video_manifest.json at '{manifest_path}'. Run S05 first.",
             )
         repo_root = getattr(ctx.paths, "repo_root", None) or Path(__file__).resolve().parent.parent
         dispatcher_py = repo_root / "scripts" / "flow_video_dispatcher.py"
@@ -391,11 +392,18 @@ def _run_papercut_flow_video_stage(ctx: RunContext, start_ts: float) -> StageArt
         if ctx.force:
             cmd.append("--force")
         logger.info(f"[s08_video_gen] Dispatching {len(missing_scenes)} papercut I2V clips via Google Flow...")
-        proc = subprocess.run(cmd, cwd=str(repo_root), check=False)
+        try:
+            proc = subprocess.run(cmd, cwd=str(repo_root), check=False, timeout=7200)
+        except subprocess.TimeoutExpired as exc:
+            raise GateError(
+                STAGE,
+                f"[s08_video_gen] Google Flow video dispatcher timed out after 7200s for scenes {missing_scenes} (Rule 118).",
+            ) from exc
         if proc.returncode != 0:
-            raise RuntimeError(
+            raise GateError(
+                STAGE,
                 f"[s08_video_gen] Google Flow video dispatcher failed with exit code {proc.returncode} "
-                f"for scenes {missing_scenes}. Stopping fail-closed (Rule 118)."
+                f"for scenes {missing_scenes}. Stopping fail-closed (Rule 118).",
             )
 
     video_assets: list[dict[str, Any]] = []
@@ -403,8 +411,9 @@ def _run_papercut_flow_video_stage(ctx: RunContext, start_ts: float) -> StageArt
         sc_id = str(sc.get("scene_id") or f"SCENE_{idx + 1:02d}")
         clip_path = ctx.paths.video_clips_dir / f"clip_{sc_id.lower()}.mp4"
         if not clip_path.exists() or clip_path.stat().st_size <= 200000:
-            raise FileNotFoundError(
-                f"[s08_video_gen] Expected genuine Flow I2V clip >=200KB missing after dispatch: {clip_path}"
+            raise GateError(
+                STAGE,
+                f"[s08_video_gen] Expected genuine Flow I2V clip >=200KB missing after dispatch: {clip_path}",
             )
         motion_delta = validate_video_motion_temporal_delta(clip_path)
         probe_info = probe_media_file(clip_path)
@@ -412,7 +421,7 @@ def _run_papercut_flow_video_stage(ctx: RunContext, start_ts: float) -> StageArt
         sz = clip_path.stat().st_size
         sha = compute_file_sha256(clip_path)
         logger.info(f"[s08_video_gen] Verified papercut Flow clip '{clip_path.name}': dur={clip_dur:.2f}s motion={motion_delta:.2f}")
-        active_slots = ["acc_04", "acc_02", "acc_07", "acc_03", "acc_01"]
+        active_slots = list(CANONICAL_FLOW_PRIORITY_ORDER)
         asset = VideoAsset(
             shot_id=sc_id,
             scene_id=sc_id,

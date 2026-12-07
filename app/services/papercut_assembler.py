@@ -374,7 +374,7 @@ def assemble_papercut_stopmotion_video(
 
     try:
         for idx, (clip, raw_dur) in enumerate(zip(clip_paths, scene_durations)):
-            target_sec = max(0.5, float(raw_dur))
+            target_sec = max(0.1, float(raw_dur))
             clip_dur = _probe_clip_duration(ffmpeg_bin, Path(clip))
             probe_t = min(max(0.4, clip_dur * 0.65), max(0.4, clip_dur - 0.35))
             mean_luma = _estimate_clip_luma(ffmpeg_bin, Path(clip), sample_sec=probe_t)
@@ -384,7 +384,7 @@ def assemble_papercut_stopmotion_video(
 
             sc_meta = (scenes_meta[idx] if scenes_meta and idx < len(scenes_meta) else {}) or {}
             trans_type = str(sc_meta.get("transition_type") or ("whip_left" if idx % 3 == 1 else ("paper_flash" if idx % 3 == 2 else "blink_cut")))
-            depth_motion = str(sc_meta.get("depth_motion") or ("step_zoom_in" if idx % 3 == 0 else ("step_drift_right" if idx % 3 == 1 else "locked_hero")))
+            depth_motion = str(sc_meta.get("depth_motion") or "locked_hero")
             stat_callout = str(sc_meta.get("stat_callout") or "").strip() if enable_stat_stamps else ""
 
             # Strictly forward-only snappy pacing (faster punch when source >= target, ZERO 1.38x slowmo, ZERO rewind)
@@ -554,7 +554,7 @@ def assemble_papercut_stopmotion_video(
 
             cum_start += target_sec
 
-        total_dur = round(sum(max(0.5, float(d)) for d in scene_durations), 3)
+        total_dur = round(sum(max(0.1, float(d)) for d in scene_durations), 3)
         concat_list = work_dir / "concat.txt"
         concat_vid = work_dir / "concat_silent.mp4"
         temp_files.extend([concat_list, concat_vid])

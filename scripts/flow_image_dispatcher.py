@@ -25,6 +25,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from core.config import CANONICAL_FLOW_PRIORITY_ORDER
 from scripts.flow_video_dispatcher import (
     DISABLED_ACCOUNTS,
     PROFILES,
@@ -520,7 +521,7 @@ def main() -> None:
         print(f"DRY-RUN READY: {len(scenes)} prompts loaded from {plan_file}")
         sys.exit(0)
 
-    verified_order = ["acc_08", "acc_04", "acc_02", "acc_07", "acc_03", "acc_06"]
+    verified_order = list(CANONICAL_FLOW_PRIORITY_ORDER)
     active_accs = [a for a in verified_order if a in PROFILES and a not in DISABLED_ACCOUNTS]
     if args.acc != "all" and args.acc in PROFILES and args.acc not in DISABLED_ACCOUNTS:
         fleet = [args.acc] + [a for a in active_accs if a != args.acc]
