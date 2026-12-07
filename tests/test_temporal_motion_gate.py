@@ -41,7 +41,7 @@ class TestTemporalMotionGate(unittest.TestCase):
         manifest = generate_7acc_flow_manifest(self.tmp_dir, "TEST_EP0001", scenes)
         self.assertEqual(manifest["total_clips"], 15)
         self.assertEqual(manifest["accounts_used"], FLOW_ACCOUNTS)
-        self.assertEqual(len(FLOW_ACCOUNTS), 6)
+        self.assertEqual(len(FLOW_ACCOUNTS), 5)
 
         # Check round-robin distribution
         for idx, clip in enumerate(manifest["clips"]):

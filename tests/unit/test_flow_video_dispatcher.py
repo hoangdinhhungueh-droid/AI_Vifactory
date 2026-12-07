@@ -60,14 +60,16 @@ def test_get_seed_image_path_resolution(tmp_path):
 
 
 def test_fleet_profiles_integrity():
-    """Ensures active 6 Pro profiles are properly registered (excluding dropped pro acc_01 & acc_05)."""
-    for i in [2, 3, 4, 6, 7, 8]:
+    """Ensures active 5 Pro profiles are properly registered (excluding dropped pro acc_01, acc_03 & acc_05)."""
+    for i in [2, 4, 6, 7, 8]:
         acc_key = f"acc_{i:02d}"
         assert acc_key in PROFILES
         assert "email" in PROFILES[acc_key]
         assert "path" in PROFILES[acc_key]
     assert PROFILES["acc_06"]["email"] == "untoldstoriesjp@gmail.com"
     assert PROFILES["acc_08"]["email"] == "hoangdinhhung.mm@gmail.com"
+    assert "acc_03" in DISABLED_ACCOUNTS
+    assert "hết gói pro" in DISABLED_ACCOUNTS["acc_03"].lower()
     assert "acc_05" in DISABLED_ACCOUNTS
     assert "acc_01" not in PROFILES
     assert "acc_01" in DISABLED_ACCOUNTS

@@ -26,6 +26,11 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", line_buffering=True)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from core.config import CANONICAL_FLOW_PRIORITY_ORDER
+
 PROFILES_BASE_DIR = Path.home() / ".gemini" / "profiles"
 DEFAULT_IMAGE_PROFILE_DIR = Path.home() / ".gemini" / "browser_profile"
 
@@ -293,7 +298,7 @@ def get_fleet_accounts(start_acc="all") -> list[str]:
                 k for k, v in accs.items()
                 if v.get("status") != "READY" and k in active_keys
             ]
-            verified_priority = ["acc_08", "acc_03", "acc_04", "acc_07", "acc_02", "acc_06"]
+            verified_priority = list(CANONICAL_FLOW_PRIORITY_ORDER)
             top_accs = [a for a in verified_priority if a in ready_accs]
             other_ready = [a for a in ready_accs if a not in top_accs]
             ordered = top_accs + other_ready + [k for k in active_keys if k not in ready_accs and k not in cooling_accs] + cooling_accs

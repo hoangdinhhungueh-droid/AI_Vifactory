@@ -53,10 +53,11 @@ def mock_episode_dir(tmp_path):
 
 
 def test_flow_accounts_has_6_accounts():
-    """Verify that FLOW_ACCOUNTS matches CANONICAL_FLOW_ACCOUNTS (excluding disabled acc_01 & acc_05)."""
-    assert len(FLOW_ACCOUNTS) == 6
+    """Verify that FLOW_ACCOUNTS matches CANONICAL_FLOW_ACCOUNTS (excluding disabled acc_01, acc_03 & acc_05)."""
+    assert len(FLOW_ACCOUNTS) == 5
     assert FLOW_ACCOUNTS == list(CANONICAL_FLOW_ACCOUNTS)
     assert "acc_01" not in FLOW_ACCOUNTS
+    assert "acc_03" not in FLOW_ACCOUNTS
     assert "acc_05" not in FLOW_ACCOUNTS
 
 

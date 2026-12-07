@@ -20,7 +20,6 @@ from core.run_manifest import RunManifest
 # Single Source of Truth for active Google Flow AI Pro fleet (Rule 125)
 CANONICAL_FLOW_ACCOUNTS: tuple[str, ...] = (
     "acc_02",
-    "acc_03",
     "acc_04",
     "acc_06",
     "acc_07",
@@ -31,11 +30,11 @@ CANONICAL_FLOW_PRIORITY_ORDER: tuple[str, ...] = (
     "acc_04",
     "acc_02",
     "acc_07",
-    "acc_03",
     "acc_06",
 )
 CANONICAL_DISABLED_FLOW_ACCOUNTS: dict[str, str] = {
     "acc_01": "Hết gói Pro (Free 50 credits/ngày) / Đã tắt khỏi vòng xoay Omni để chống lỗi",
+    "acc_03": "Hết gói Pro / Đã tắt khỏi vòng xoay Omni để chống lỗi",
     "acc_05": "Bị rớt gói Pro / Đã tắt khỏi vòng xoay Omni để chống lỗi",
 }
 
