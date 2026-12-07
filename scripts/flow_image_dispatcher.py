@@ -116,24 +116,31 @@ def _configure_flow_image_settings(page: Any, debug_dir: Path, acc_key: str) -> 
                 time.sleep(1.0)
                 page.screenshot(path=str(debug_dir / f"settings_image_sub_{acc_key}.png"))
 
-                for model_btn_sel in [
-                    "button:has-text('Nano Banana')",
-                    "button:has-text('Imagen')",
-                    "[role='combobox']",
-                ]:
-                    mb = page.locator(model_btn_sel).first
-                    if mb.count() > 0 and mb.is_visible():
-                        txt = mb.text_content() or ""
-                        if "nano banana 2" not in txt.lower():
-                            mb.click(force=True)
-                            time.sleep(0.6)
-                            opt = page.locator("[role='menuitem'], [role='option'], button, span").filter(
-                                has_text=re.compile(r"Nano\s*Banana\s*2", re.I)
-                            ).first
-                            if opt.count() > 0 and opt.is_visible():
-                                opt.click(force=True)
-                                time.sleep(0.4)
-                        break
+                radio_21 = page.locator("mat-radio-button, [role='radio'], button, label, div[role='button']").filter(
+                    has_text=re.compile(r"Nano\s*Banana\s*2\.1\b", re.I)
+                ).first
+                if radio_21.count() > 0 and radio_21.is_visible():
+                    radio_21.click(force=True)
+                    time.sleep(0.4)
+                else:
+                    for model_btn_sel in [
+                        "button:has-text('Nano Banana')",
+                        "button:has-text('Imagen')",
+                        "[role='combobox']",
+                    ]:
+                        mb = page.locator(model_btn_sel).first
+                        if mb.count() > 0 and mb.is_visible():
+                            txt = mb.text_content() or ""
+                            if "nano banana 2.1" not in txt.lower():
+                                mb.click(force=True)
+                                time.sleep(0.6)
+                                opt = page.locator("[role='menuitem'], [role='option'], button, span").filter(
+                                    has_text=re.compile(r"Nano\s*Banana\s*(?:2\.1|Pro)\b", re.I)
+                                ).first
+                                if opt.count() > 0 and opt.is_visible():
+                                    opt.click(force=True)
+                                    time.sleep(0.4)
+                            break
 
                 ar_16_9 = page.locator("button:has-text('16:9')").first
                 if ar_16_9.count() > 0 and ar_16_9.is_visible():
@@ -282,7 +289,7 @@ def _generate_single_image(page: Any, scene: Dict[str, Any], out_file: Path, deb
     prompt_box.press("Control+A")
     prompt_box.press("Backspace")
     time.sleep(0.3)
-    prompt_box.fill(f"Generate 1 image in 16:9 using Nano Banana 2 (no video): {prompt_text}")
+    prompt_box.fill(f"Generate 1 image in 16:9 using the default image model (no video): {prompt_text}")
     time.sleep(0.8)
 
     is_exh, q_msg = detect_flow_quota_exhausted(page)
