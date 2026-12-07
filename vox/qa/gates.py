@@ -139,13 +139,25 @@ def probe_media_file(media_path: Path) -> dict[str, Any]:
             "nb_read_packets": str(frames_est) if frames_est > 0 else "30",
         })
 
-    a_m = re.search(r"Stream #\d+:\d+.*Audio:\s*([a-zA-Z0-9]+).*,\s*(\d+)\s*Hz", err)
+    a_m = re.search(r"Stream #\d+:\d+.*Audio:\s*([a-zA-Z0-9]+).*,\s*(\d+)\s*Hz,\s*([^,\n]+)", err)
     if a_m:
+        ch_desc = a_m.group(3).strip().lower()
+        ch_count = 2 if "stereo" in ch_desc else (1 if "mono" in ch_desc else (6 if "5.1" in ch_desc else 2))
         streams.append({
             "codec_type": "audio",
             "codec_name": a_m.group(1).lower(),
             "sample_rate": int(a_m.group(2)),
+            "channels": ch_count,
+            "channel_layout": ch_desc,
         })
+    else:
+        a_m_simple = re.search(r"Stream #\d+:\d+.*Audio:\s*([a-zA-Z0-9]+).*,\s*(\d+)\s*Hz", err)
+        if a_m_simple:
+            streams.append({
+                "codec_type": "audio",
+                "codec_name": a_m_simple.group(1).lower(),
+                "sample_rate": int(a_m_simple.group(2)),
+            })
 
     return {"streams": streams, "format": fmt}
 

@@ -257,20 +257,30 @@ def dismiss_dialogs(page):
         except Exception as _esc_err:
             logger.debug(f"Escape dismiss notice: {_esc_err}")
 
+def evaluate_video_x1_summary_text(summary_text: str) -> bool:
+    """Returns True when Flow video settings drawer summary confirms x1 (1 output) quota."""
+    txt = (summary_text or "").strip().lower()
+    if not txt:
+        return False
+    return bool(re.search(r"(?:\b1\s*(?:kết quả|output|result)s?\b|\bx1\b)", txt, re.I))
+
+
 def _click_video_drawer_radio(page, pattern: str) -> bool:
-    """Clicks a radio/toggle in the right-hand Flow settings drawer only if not already active."""
-    loc = page.locator("button[role='radio'], [role='radio'], mat-radio-button, mat-button-toggle button").filter(
-        has_text=re.compile(pattern, re.I)
+    """Clicks a radio/pill/toggle in the right-hand Flow settings drawer only if not already active."""
+    sel = (
+        "button[role='radio'], [role='radio'], mat-radio-button, mat-button-toggle button, "
+        "[role='button'], button"
     )
+    loc = page.locator(sel).filter(has_text=re.compile(pattern, re.I))
     for i in range(loc.count()):
         cand = loc.nth(i)
         try:
             if not cand.is_visible():
                 continue
             box = cand.bounding_box()
-            if box and box["x"] < 900:
+            if not box or box["x"] < 900 or box["width"] > 380 or box["height"] > 120:
                 continue
-            checked = cand.get_attribute("aria-checked") or cand.get_attribute("aria-pressed") or ""
+            checked = cand.get_attribute("aria-checked") or cand.get_attribute("aria-pressed") or cand.get_attribute("aria-selected") or ""
             if checked == "true":
                 return True
             cand.click(force=True)
@@ -352,7 +362,37 @@ def configure_flow_agent_settings(page, model_target: str = "omni") -> bool:
                     except Exception as exc:
                         logger.debug(f"Video model click notice: {exc}")
 
-                if _click_video_drawer_radio(page, r"16:9"):
+                # Khung hình Video 16:9 qua dropdown menu (nếu chưa phải 16:9) hoặc radio fallback
+                ar_selected = False
+                ar_menus = page.locator("flow-aspect-ratio-menu button, flow-aspect-ratio-menu")
+                for a_i in range(ar_menus.count()):
+                    ar_m = ar_menus.nth(a_i)
+                    try:
+                        if not ar_m.is_visible():
+                            continue
+                        box = ar_m.bounding_box()
+                        if box and box["x"] < 900:
+                            continue
+                        if "16:9" in (ar_m.inner_text() or ""):
+                            ar_selected = True
+                            break
+                        ar_m.click(force=True)
+                        time.sleep(0.5)
+                        opt = page.locator(
+                            "button[role='menuitemradio'], [role='menuitemradio'], flow-menu-item button, [role='option']"
+                        ).filter(has_text=re.compile(r"\b16:9\b")).last
+                        if opt.count() > 0 and opt.is_visible():
+                            opt.click(force=True)
+                            ar_selected = True
+                            time.sleep(0.45)
+                        else:
+                            page.keyboard.press("Escape")
+                        break
+                    except Exception as exc:
+                        logger.debug(f"Video aspect dropdown notice: {exc}")
+                if not ar_selected and _click_video_drawer_radio(page, r"16:9"):
+                    ar_selected = True
+                if ar_selected:
                     print("      ✅ Đã chọn khung hình Video chuẩn 16:9.")
 
                 if _click_video_drawer_radio(page, r"^\s*x1\s*$"):
@@ -364,6 +404,23 @@ def configure_flow_agent_settings(page, model_target: str = "omni") -> bool:
                 if sub_back.count() > 0 and sub_back.is_visible():
                     sub_back.click(force=True)
                     time.sleep(0.8)
+
+                try:
+                    vid_summary = vid_row.inner_text() or ""
+                    if not evaluate_video_x1_summary_text(vid_summary):
+                        print(f"      ⚠️ Summary chưa xác nhận x1 ({vid_summary!r}), bấm lại...")
+                        vid_row.click(force=True)
+                        time.sleep(0.6)
+                        _click_video_drawer_radio(page, r"^\s*x1\s*$")
+                        time.sleep(0.3)
+                        if sub_back.count() > 0 and sub_back.is_visible():
+                            sub_back.click(force=True)
+                            time.sleep(0.7)
+                        vid_summary = vid_row.inner_text() or ""
+                    if evaluate_video_x1_summary_text(vid_summary):
+                        print(f"      ✅ Xác thực drawer Video = x1 ({vid_summary.replace(chr(10), ' | ')})")
+                except Exception as exc:
+                    logger.debug(f"Video x1 summary verification notice: {exc}")
 
             # Đóng bảng Cài đặt tác nhân về workspace
             for _ in range(2):

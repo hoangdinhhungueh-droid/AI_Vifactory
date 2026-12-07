@@ -30,6 +30,7 @@ from pydantic import BaseModel
 
 from app import log_redact  # noqa: F401
 from app.routes.mpt_g5 import router as mpt_g5_router
+from app.routes.studio import router as _studio_router
 from app.services.artifact_sync import router as _sync_router
 from app.services.episode_images import router as _episode_images_router
 from app.services.preflight_episode import router as _preflight_router
@@ -629,4 +630,5 @@ app.include_router(_story_check_router, dependencies=[Depends(_verify_auth)])
 app.include_router(_episode_images_router, dependencies=[Depends(_verify_auth)])
 app.include_router(_preflight_router, dependencies=[Depends(_verify_auth)])
 app.include_router(_sync_router, dependencies=[Depends(_verify_auth)])
+app.include_router(_studio_router)
 

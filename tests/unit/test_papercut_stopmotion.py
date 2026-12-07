@@ -781,3 +781,141 @@ def test_run_paths_resolve_audio_path_cross_os_fallback(tmp_path: Path) -> None:
     assert resolved_sub.exists()
 
 
+def test_option_a_longform_preset_and_pacing_budgeter_scaling() -> None:
+    """Verifies papercut_stopmotion Option A (8-9m) preset bounds & dynamic spoken-unit scaling."""
+    from app.services.preset_loader import load_preset
+    from core.pacing_budgeter import compute_ledger_adaptive_duration_target, get_market_unit_bounds
+
+    pc = load_preset("papercut_stopmotion")
+    assert pc.duration_window_s.min == 480
+    assert pc.duration_window_s.target == 510
+    assert pc.duration_window_s.max == 660
+    assert pc.beat_duration_min_s == 4.0
+    assert pc.beat_duration_max_s == 6.5
+    assert pc.burn_subtitles is True
+
+    kr_min, kr_max = get_market_unit_bounds("KR", preset_obj=pc)
+    assert kr_min >= 2000
+    assert kr_max > kr_min
+    en_min, en_max = get_market_unit_bounds("EN", preset_obj=pc)
+    assert en_min >= 900
+    assert en_max >= 1400
+
+    # Standard 3-5m preset retains exact canonical bounds
+    sf = load_preset("story_forensic")
+    assert get_market_unit_bounds("KR", preset_obj=sf) == (750, 1550)
+
+    target_long = compute_ledger_adaptive_duration_target(
+        total_claims=14,
+        verified_primary_ratio=0.35,
+        preset_target=pc.duration_window_s.target,
+        preset_min=pc.duration_window_s.min,
+        preset_max=pc.duration_window_s.max,
+    )
+    assert 480.0 <= target_long <= 660.0
+
+
+def test_build_karaoke_ass_content_emits_kf_tags_and_cjk_fonts() -> None:
+    """Verifies s09_voice_tts emits genuine word-level {\\kf} karaoke sweeps and CJK/Latin fonts."""
+    from stages.s09_voice_tts import build_karaoke_ass_content
+
+    segs = [
+        {
+            "start": 0.0,
+            "end": 2.4,
+            "text": "자정에 직원 400명을 소집했습니다.",
+            "words": [
+                {"word": "자정에", "start": 0.0, "end": 0.55},
+                {"word": "직원", "start": 0.60, "end": 1.05},
+                {"word": "400명을", "start": 1.10, "end": 1.75},
+                {"word": "소집했습니다.", "start": 1.80, "end": 2.40},
+            ],
+        }
+    ]
+    ass_kr = build_karaoke_ass_content(segs, market="KR")
+    assert "ScriptType: v4.00+" in ass_kr
+    assert ("Malgun Gothic" in ass_kr) or ("Noto Sans CJK KR" in ass_kr)
+    assert r"{\kf" in ass_kr
+    assert "자정에" in ass_kr and "소집했습니다." in ass_kr
+
+    ass_ja = build_karaoke_ass_content(segs, market="JA")
+    assert ("Yu Gothic" in ass_ja) or ("Noto Sans CJK JP" in ass_ja)
+
+
+def test_papercut_stereo_audio_and_burn_subtitles(tmp_path: Path) -> None:
+    """Verifies assembled MP4 outputs 2-channel Stereo AAC and burns ASS subkara cleanly."""
+    from app.services.papercut_assembler import assemble_papercut_stopmotion_video
+    from stages.s09_voice_tts import build_karaoke_ass_content
+    from vox.ffmpeg_utils import get_ffmpeg_binary
+    from vox.qa.gates import probe_media_file
+
+    ffmpeg_bin = get_ffmpeg_binary()
+    clip = tmp_path / "clip_scene_01.mp4"
+    voice = tmp_path / "voice.wav"
+    ass_file = tmp_path / "subtitles.ass"
+    final_mp4 = tmp_path / "final_subbed.mp4"
+    chapters = tmp_path / "chapters.txt"
+
+    subprocess.run(
+        [
+            ffmpeg_bin, "-y",
+            "-f", "lavfi", "-i", "color=c=#2C333E:s=1280x720:d=2.2:r=24",
+            "-pix_fmt", "yuv420p", "-c:v", "libx264", str(clip),
+        ],
+        capture_output=True, check=True, timeout=60,
+    )
+    subprocess.run(
+        [
+            ffmpeg_bin, "-y",
+            "-f", "lavfi", "-i", "sine=frequency=220:duration=2.2",
+            "-ar", "48000", "-ac", "1", str(voice),
+        ],
+        capture_output=True, check=True, timeout=60,
+    )
+    ass_text = build_karaoke_ass_content(
+        [
+            {
+                "start": 0.0,
+                "end": 2.1,
+                "text": "Stereo subkara check",
+                "words": [
+                    {"word": "Stereo", "start": 0.0, "end": 0.7},
+                    {"word": "subkara", "start": 0.72, "end": 1.4},
+                    {"word": "check", "start": 1.42, "end": 2.1},
+                ],
+            }
+        ],
+        market="EN",
+    )
+    ass_file.write_text(ass_text, encoding="utf-8")
+
+    res = assemble_papercut_stopmotion_video(
+        clip_paths=[clip],
+        scene_durations=[2.0],
+        voice_path=voice,
+        final_output=final_mp4,
+        chapters_output=chapters,
+        scenes_meta=[{"scene_id": "SCENE_01", "start": 0.0, "end": 2.0, "chapter_title": "Stereo Subkara"}],
+        burn_subtitles=True,
+        ass_subtitles=ass_file,
+    )
+    assert final_mp4.exists() and res["size_bytes"] > 10000
+    info = probe_media_file(final_mp4)
+    a_stream = next(s for s in info["streams"] if s.get("codec_type") == "audio")
+    assert int(a_stream["channels"]) == 2
+
+
+def test_flow_dispatchers_x1_summary_verification() -> None:
+    """Verifies Omni Image & Video dispatcher x1 summary detection matches Google Flow UI text."""
+    from scripts.flow_image_dispatcher import evaluate_x1_summary_text
+    from scripts.flow_video_dispatcher import evaluate_video_x1_summary_text
+
+    assert evaluate_x1_summary_text("Chế độ mặc định cho hình ảnh\nNano Banana 2.1, 16:9, 1 kết quả") is True
+    assert evaluate_x1_summary_text("Image defaults\nNano Banana 2.1, 16:9, x1") is True
+    assert evaluate_x1_summary_text("Chế độ mặc định cho hình ảnh\nNano Banana 2.1, 16:9, 2 kết quả") is False
+
+    assert evaluate_video_x1_summary_text("Chế độ mặc định cho video\nOmni 1.2 Flash, 16:9, 1 kết quả") is True
+    assert evaluate_video_x1_summary_text("Video defaults\nOmni 1.2 Flash, 16:9, 2 outputs") is False
+
+
+

@@ -122,6 +122,14 @@ class Preset(BaseModel):
     visual: VisualConfig = Field(default_factory=VisualConfig)
     legal: LegalConfig = Field(default_factory=LegalConfig)
     tts: TTSConfig = Field(default_factory=TTSConfig)
+    beat_duration_min_s: float = 2.4
+    beat_duration_max_s: float = 5.8
+    stopmotion_fps: int = 8
+    enable_stat_stamps: bool = False
+    burn_subtitles: bool = False
+    vignette_strength: float = 0.58
+    blink_transition_frames: int = 2
+    bgm_db: float = -22.0
 
     @model_validator(mode="after")
     def validate_shares(self) -> "Preset":

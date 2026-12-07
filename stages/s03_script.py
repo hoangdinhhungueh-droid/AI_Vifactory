@@ -3274,14 +3274,28 @@ def run(ctx: RunContext) -> StageArtifact:
                             f"B1 Editorial Hook & 5-Arc Viral Direction:\n"
                             f"{json.dumps(b1_brief, indent=2, ensure_ascii=False)}\n\n"
                         )
+                lines_min = max(19, int(round(d_min / 11.5)))
+                lines_max = max(lines_min + 5, int(round(target_run_s / 9.2)))
+                longform_block_directive = ""
+                if target_run_s >= 420.0:
+                    longform_block_directive = (
+                        "\nLONG-FORM STRUCTURE & RETENTION DIRECTIVE (>= 8 MIN YOUTUBE DOCUDRAMA):\n"
+                        "- Divide B2-B4 into clear forensic depth blocks: (1) multi-element legal/institutional breakdown, "
+                        "(2) vertical chronological timeline with exact date jumps, (3) explicit verified-record vs unconfirmed-press separation, "
+                        "and (4) dramatic 2-6 word Pattern Interrupt pauses between major acts for natural mid-roll retention.\n"
+                        "- NEVER repeat boilerplate 'X 보도에 따르면' / 'According to X' attribution templates on adjacent lines; alternate structural framing cleanly.\n\n"
+                    )
                 if market == "KR":
+                    kr_target_low = max(prompt_u_min, int(round(target_run_s * rate_eff * 0.94)))
+                    kr_target_high = min(u_max, max(kr_target_low + 120, int(round(target_run_s * rate_eff * 1.08))))
                     user_prompt += (
                         "CRITICAL LANGUAGE, HOOK WATCHABILITY & PROVENANCE MANDATE FOR KOREAN (KR) MARKET:\n"
                         "1. Write 100% natural, authoritative investigative Korean narration (Hangul) in polite '-습니다/-입니다' honorifics (NEVER plain '-한다'). Spell out foreign acronyms phonetically in Hangul (e.g. '와이티엔', '티브이', '디엘', NEVER Latin 'TV', 'YTN', 'DL').\n"
-                        "   Include a grounded date anchor (e.g. '2026년 11월 30일 보도') clearly preserving the exact event vs report date.\n"
+                        "   Include a grounded date anchor clearly preserving the exact event vs report date.\n"
                         "2. HIGH-CTR TITLE & STAKES-FIRST HOOK (0-20s):\n"
-                        "   - TITLE: Return a compelling YouTube documentary 'title' field combining concrete numbers/time stakes + em-dash contrast ('—') or tangible artifact anchor (e.g. '출석부'). STRICTLY FORBID weak ambiguous question endings ('~일까?', '~인가?', '~일까요?').\n"
-                        f"   - PACING BUDGET: Target {int(round(target_run_s * 4.7 * 0.90))}-{u_max} spoken Hangul+numeral syllables across 19-24 lines (~{target_run_s:.0f}s, aiming for 1,000-1,200 syllables on Attempt 1 by giving EACH ledger claim ONE rich single sentence carrying its exact date, actors, and metrics — NEVER split one claim across two lines or duplicate any claim_id in B2-B5 to stretch length). Beat 1 (B1_hook) MUST have ONLY 3 crisp lines totaling 78-95 syllables (~16-19s) citing ONLY verified_primary, official_regulation, or corroborated_secondary claim_ids (NEVER put unverified_secondary / unconfirmed_claim inside B1_hook!).\n"
+                        "   - TITLE: Return a compelling YouTube documentary 'title' field combining concrete numbers/time stakes + em-dash contrast ('—') or tangible artifact anchor. STRICTLY FORBID weak ambiguous question endings ('~일까?', '~인가?', '~일까요?').\n"
+                        f"   - PACING BUDGET: Target {prompt_u_min}-{u_max} spoken Hangul+numeral syllables across {lines_min}-{lines_max} lines (~{target_run_s:.0f}s inside {d_min:.0f}-{d_max:.0f}s, aiming for {kr_target_low}-{kr_target_high} syllables by giving EACH ledger claim rich investigative depth without padding or duplicating claim_ids across B2-B5). Beat 1 (B1_hook) MUST have ONLY 3 crisp lines totaling 78-95 syllables (~16-19s) citing ONLY verified_primary, official_regulation, or corroborated_secondary claim_ids (NEVER put unverified_secondary / unconfirmed_claim inside B1_hook!).\n"
+                        f"{longform_block_directive}"
                         "   - ZERO OUTLET-NAME SPAM IN HOOK: NEVER start B1_L01, B1_L02, or B1_L03 with a press outlet name (FORBIDDEN: '와이티엔은 ...', '서울경제티브이 보도의...'). Open IMMEDIATELY with concrete human stakes, exact numbers, or a sharp viewer question ('자정에 직원 약 400명을 부른다면, 그 시간은 누구의 근로시간입니까?'), keeping reported attribution cleanly mid-sentence or predicate-end without double hedging ('것인 것으로 전해졌습니다' FORBIDDEN).\n"
                         "3. STRICT SINGLE-SENTENCE ATTRIBUTION & ANTI-DISCLAIMER RHYTHM (Gate 3 + Gate 15):\n"
                         "   - In B2-B4, EVERY line citing a corroborated_secondary or unverified_secondary claim MUST weave its localized Hangul outlet (source_name) and qualifier INTO THE SAME SINGLE SENTENCE AT THE POINT OF CLAIM (e.g. '<매체명> 보도에 따르면, ...', '<매체명>의 확인되지 않은 초기 보도에 따르면, ...', '<매체명>의 미확인 보도에서는 ...'). NEVER split into two sentences where sentence 1 states a secondary/unverified claim as a bare fact ('~했습니다.') and sentence 2 appends the outlet!\n"
@@ -3308,10 +3322,13 @@ def run(ctx: RunContext) -> StageArtifact:
                         "   - Every factual line across B1-B5 MUST carry matching claim_ids; ONLY 2-6 word pattern interrupts, Beat 5's closing question, and Beat 5's single subscribe/series close line may omit claim_ids (each containing ZERO digits).\n\n"
                     )
                 elif market == "JA":
+                    ja_target_low = max(prompt_u_min, int(round(target_run_s * rate_eff * 0.94)))
+                    ja_target_high = min(u_max, max(ja_target_low + 150, int(round(target_run_s * rate_eff * 1.08))))
                     user_prompt += (
                         "CRITICAL LANGUAGE MANDATE FOR JAPANESE (JA) MARKET:\n"
                         "1. Write 100% natural, authoritative Japanese investigative narration. No Hangul or foreign sentences.\n"
-                        f"2. STRICT LENGTH & PACING: Write 23-28 substantive lines of 50-65 Japanese characters each so total spoken narration is STRICTLY 1,100-1,600 Japanese characters (NEVER < 950 chars! Within {prompt_u_min}-{u_max} chars / 180-300s). Beat 1 (B1_hook) MUST have 3 short lines totaling <= 115 chars (~15-19s) citing ONLY verified_primary/corroborated_secondary claim_ids.\n"
+                        f"2. STRICT LENGTH & PACING: Write {lines_min + 3}-{lines_max + 4} substantive lines of 50-75 Japanese characters each so total spoken narration is STRICTLY {ja_target_low}-{ja_target_high} Japanese characters (within {prompt_u_min}-{u_max} chars / {d_min:.0f}-{d_max:.0f}s, target ~{target_run_s:.0f}s). Beat 1 (B1_hook) MUST have 3 short lines totaling <= 115 chars (~15-19s) citing ONLY verified_primary/corroborated_secondary claim_ids.\n"
+                        f"{longform_block_directive}"
                         "3. Distinguish judgment (判決によれば) vs indictment (起訴状によれば) vs complaint (訴状によれば) vs named institution report (日銀公表/報告書によれば) vs unverified press reports (未確認の報道によれば).\n"
                         "4. Never attribute unverified claims to official investigatory results (e.g. avoid '調査報道' or '当局調査' for unverified snippets).\n"
                         "5. Include short 5-10 char pattern interrupt lines in B2, B3, B4 without repetitive reporting templates.\n\n"
@@ -3320,14 +3337,18 @@ def run(ctx: RunContext) -> StageArtifact:
                     user_prompt += (
                         "CRITICAL LANGUAGE MANDATE FOR VIETNAMESE (VN) MARKET:\n"
                         "1. Write 100% natural, authoritative Vietnamese narration with full Vietnamese diacritics. No English/CJK prose.\n"
-                        f"2. STRICT LENGTH & PACING: Total 180-300s ({prompt_u_min}-{u_max} Vietnamese words across 19-24 lines). Beat 1 (B1_hook) MUST have 3 concise lines totaling <= 75 words (<= 21s) citing ONLY verified_primary or corroborated_secondary claim_ids.\n"
+                        f"2. STRICT LENGTH & PACING: Total {d_min:.0f}-{d_max:.0f}s target ~{target_run_s:.0f}s ({prompt_u_min}-{u_max} Vietnamese words across {lines_min}-{lines_max} lines). Beat 1 (B1_hook) MUST have 3 concise lines totaling <= 75 words (<= 21s) citing ONLY verified_primary or corroborated_secondary claim_ids.\n"
+                        f"{longform_block_directive}"
                         "3. Distinguish judgment (Theo phán quyết của tòa án) vs indictment (Theo cáo trạng) vs complaint (Theo đơn kiện) vs unverified press reports (Theo thông tin bước đầu chưa kiểm chứng).\n"
                         "4. CẤM gán thông tin chưa kiểm chứng thành kết quả điều tra chính thức. Thêm câu ngắt nhịp kịch tính ngắn (2-6 từ) ở Beat 2, Beat 3, Beat 4.\n\n"
                     )
                 else:
+                    en_target_low = max(prompt_u_min, int(round(target_run_s * rate_eff * 0.92)))
+                    en_target_high = min(u_max, max(en_target_low + 40, int(round(target_run_s * rate_eff * 1.06))))
                     user_prompt += (
                         "CRITICAL PROVENANCE & STRICT PACING MANDATE FOR ENGLISH (EN) MARKET:\n"
-                        f"1. STRICT WORD COUNT & DURATION: Write 100% crisp investigative English narration totaling {prompt_u_min}-{u_max} words across 21-24 lines (target 390-440 words, 190-230s docudrama speech timing). Scripts under 370 words will be rejected! Beat 1 (B1_hook) MUST have 3 concise lines totaling <= 48 words (<= 23.5s) citing ONLY verified_primary or corroborated_secondary claim_ids.\n"
+                        f"1. STRICT WORD COUNT & DURATION: Write 100% crisp investigative English narration totaling {prompt_u_min}-{u_max} words across {lines_min}-{lines_max} lines (target {en_target_low}-{en_target_high} words, ~{target_run_s:.0f}s inside {d_min:.0f}-{d_max:.0f}s docudrama speech timing). Scripts under {prompt_u_min} words will be rejected! Beat 1 (B1_hook) MUST have 3 concise lines totaling <= 48 words (<= 23.5s) citing ONLY verified_primary or corroborated_secondary claim_ids.\n"
+                        f"{longform_block_directive}"
                         "2. STRICT NON-REDUNDANT CLAIM GROUNDING & BEAT PARTITION:\n"
                         "   - Ground every substantive factual sentence in a DISTINCT claim from the evidence ledger.\n"
                         "   - DO NOT repeat the same claim or numbers across multiple beats or lines (e.g. introduce C006 only in B1 or B2, never both; introduce C008 only in B4, never repeat in B1).\n"

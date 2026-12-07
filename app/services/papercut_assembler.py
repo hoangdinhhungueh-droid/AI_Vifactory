@@ -578,12 +578,12 @@ def assemble_papercut_stopmotion_video(
             capture_output=True, check=True, timeout=240,
         )
 
-        # Optional subtitle burn ONLY when explicitly enabled (disabled by default per Hh0zvOU1eeE clean aesthetic)
+        # Subtitle burn enabled by default in Long-Form v3.2 or when --burn-subtitles is passed
         master_vid = concat_vid
         if burn_subtitles and ass_subtitles and Path(ass_subtitles).exists():
             sub_vid = work_dir / "concat_subbed.mp4"
             temp_files.append(sub_vid)
-            ass_posix = Path(ass_subtitles).resolve().as_posix().replace(":", r"\:")
+            ass_posix = Path(ass_subtitles).resolve().as_posix().replace(":", r"\:").replace("'", r"\'")
             subprocess.run(
                 [
                     ffmpeg_bin, "-y",
@@ -657,12 +657,12 @@ def assemble_papercut_stopmotion_video(
             capture_output=True, check=True, timeout=180,
         )
 
-        _encode_normalized_aac(ffmpeg_bin, mix_wav, norm_m4a, target_i=-16.0, target_tp=-3.0, limiter_db=-3.0)
+        _encode_normalized_aac(ffmpeg_bin, mix_wav, norm_m4a, target_i=-16.0, target_tp=-3.0, limiter_db=-3.0, channels=2)
         measured = measure_ebur128_loudness(norm_m4a)
         if measured["true_peak_dbtp"] > -2.1:
             overshoot = measured["true_peak_dbtp"] - (-2.6)
             backoff_lim = max(-6.5, min(-3.2, -3.0 - overshoot))
-            _encode_normalized_aac(ffmpeg_bin, mix_wav, norm_m4a, target_i=-16.0, target_tp=-3.8, limiter_db=backoff_lim)
+            _encode_normalized_aac(ffmpeg_bin, mix_wav, norm_m4a, target_i=-16.0, target_tp=-3.8, limiter_db=backoff_lim, channels=2)
             measured = measure_ebur128_loudness(norm_m4a)
 
         subprocess.run(

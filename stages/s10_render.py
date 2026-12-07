@@ -473,6 +473,11 @@ def _validate_and_assemble_video(
             )
         clip_paths = clip_paths[: len(pc_scenes)]
         scene_durations = [float(sc.get("duration_sec") or 4.0) for sc in pc_scenes]
+        burn_subs = (
+            bool(getattr(ctx, "burn_subtitles", False))
+            or bool(getattr(ctx.preset, "burn_subtitles", False))
+            or bool(pc_doc.get("burn_subtitles", False))
+        )
         assemble_papercut_stopmotion_video(
             clip_paths=clip_paths,
             scene_durations=scene_durations,
@@ -483,7 +488,7 @@ def _validate_and_assemble_video(
             vignette_strength=float(pc_doc.get("vignette_strength", 0.58)),
             blink_frames=int(pc_doc.get("blink_transition_frames", 2)),
             bgm_db=float(pc_doc.get("bgm_db", -22.0)),
-            burn_subtitles=bool(getattr(ctx, "burn_subtitles", False)),
+            burn_subtitles=burn_subs,
             ass_subtitles=ass_file,
             seed=int(pc_doc.get("seed", 42)),
             stopmotion_fps=int(pc_doc.get("stopmotion_fps", 8)),

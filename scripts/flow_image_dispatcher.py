@@ -68,20 +68,30 @@ def _detect_captcha_or_block(page: Any) -> str:
         return ""
 
 
+def evaluate_x1_summary_text(summary_text: str) -> bool:
+    """Returns True when Flow settings drawer summary explicitly confirms single-output x1 quota."""
+    txt = (summary_text or "").strip().lower()
+    if not txt:
+        return False
+    return bool(re.search(r"(?:\b1\s*(?:kết quả|output|result)s?\b|\bx1\b)", txt, re.I))
+
+
 def _click_drawer_radio(page: Any, pattern: str) -> bool:
-    """Clicks a radio/toggle inside the right-hand Flow settings drawer if not already selected."""
-    loc = page.locator("button[role='radio'], [role='radio'], mat-radio-button, mat-button-toggle button").filter(
-        has_text=re.compile(pattern, re.I)
+    """Clicks a radio/pill/toggle inside the right-hand Flow settings drawer if not already selected."""
+    sel = (
+        "button[role='radio'], [role='radio'], mat-radio-button, mat-button-toggle button, "
+        "[role='button'], button"
     )
+    loc = page.locator(sel).filter(has_text=re.compile(pattern, re.I))
     for i in range(loc.count()):
         cand = loc.nth(i)
         try:
             if not cand.is_visible():
                 continue
             box = cand.bounding_box()
-            if box and box["x"] < 900:
+            if not box or box["x"] < 900 or box["width"] > 380 or box["height"] > 120:
                 continue
-            checked = cand.get_attribute("aria-checked") or cand.get_attribute("aria-pressed") or ""
+            checked = cand.get_attribute("aria-checked") or cand.get_attribute("aria-pressed") or cand.get_attribute("aria-selected") or ""
             if checked == "true":
                 return True
             cand.click(force=True)
@@ -201,6 +211,7 @@ def _configure_flow_image_settings(page: Any, debug_dir: Path, acc_key: str) -> 
                 # Output count: x1 (maximize quota) and Thinking level: Cao/High (maximize quality)
                 _click_drawer_radio(page, r"^\s*x1\s*$")
                 _click_drawer_radio(page, r"^\s*(Cao|High)\s*$")
+                page.screenshot(path=str(debug_dir / f"settings_image_sub_verified_{acc_key}.png"))
 
                 sub_back = page.locator(
                     "button[aria-label='Quay lại'], button[aria-label='Back'], button:has(mat-icon:has-text('arrow_back'))"
@@ -208,6 +219,27 @@ def _configure_flow_image_settings(page: Any, debug_dir: Path, acc_key: str) -> 
                 if sub_back.count() > 0 and sub_back.is_visible():
                     sub_back.click(force=True)
                     time.sleep(0.8)
+
+                # Verify drawer summary explicitly confirms x1 (retry once if still showing 2+ outputs)
+                try:
+                    summary_txt = img_row.inner_text() or ""
+                    if not evaluate_x1_summary_text(summary_txt):
+                        logger.warning("[flow_image_dispatcher] %s drawer summary before retry: %r", acc_key, summary_txt)
+                        img_row.click(force=True)
+                        time.sleep(0.7)
+                        _click_drawer_radio(page, r"^\s*x1\s*$")
+                        time.sleep(0.3)
+                        if sub_back.count() > 0 and sub_back.is_visible():
+                            sub_back.click(force=True)
+                            time.sleep(0.7)
+                        summary_txt = img_row.inner_text() or ""
+                    page.screenshot(path=str(debug_dir / f"settings_drawer_verified_{acc_key}.png"))
+                    if evaluate_x1_summary_text(summary_txt):
+                        logger.info("[flow_image_dispatcher] VERIFIED x1 on %s (%s)", acc_key, summary_txt.replace("\n", " | "))
+                    else:
+                        logger.warning("[flow_image_dispatcher] x1 not confirmed in summary on %s: %r", acc_key, summary_txt)
+                except Exception as exc:
+                    logger.debug("drawer x1 summary check notice on %s: %s", acc_key, exc)
 
             # Close Cài đặt tác nhân drawer back to prompt workspace
             for _ in range(2):

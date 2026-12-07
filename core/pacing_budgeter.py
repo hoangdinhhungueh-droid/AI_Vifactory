@@ -195,6 +195,22 @@ def estimate_script_speech_duration(
 def get_market_unit_bounds(market: str, preset_obj: Any = None) -> Tuple[int, int]:
     """Return single canonical spoken-unit bounds (u_min, u_max) matching S03 & S04 gates."""
     canon_market = resolve_canonical_market(market_raw=market)
+    dw = getattr(preset_obj, "duration_window_s", None)
+    d_min = float(getattr(dw, "min", 0.0) or 0.0) if dw else 0.0
+    d_max = float(getattr(dw, "max", 0.0) or 0.0) if dw else 0.0
+
+    # Long-form preset support (e.g. Option A 480s-660s) scales spoken-unit bounds proportionally
+    if dw is not None and d_max > 360.0 and d_min > 0.0:
+        rate = float(DOCUDRAMA_SPEECH_RATES.get(canon_market, DOCUDRAMA_WORDS_PER_SEC))
+        if canon_market in ("KR", "KO", "JA", "JP", "VN"):
+            return int(round(d_min * rate * 0.92)), int(round(d_max * rate * 1.05))
+        wb = getattr(getattr(preset_obj, "narration", None), "word_budget", None)
+        u_min = int(getattr(wb, "min", 0) or int(round(d_min * rate * 0.88)))
+        u_max = int(getattr(wb, "max", 0) or int(round(d_max * rate * 1.05)))
+        u_min = max(u_min, int(round(d_min * rate * 0.88)))
+        u_max = max(u_min + 60, u_max)
+        return u_min, u_max
+
     if canon_market in ("KR", "KO"):
         return 750, 1550
     if canon_market in ("JA", "JP"):
@@ -217,10 +233,19 @@ def compute_ledger_adaptive_duration_target(
     """Compute honest target runtime proportional to ledger depth and verified primary grounding.
 
     Prevents thin ledgers from padding to 5 minutes while allowing rich (14+ claims, >=20% primary)
-    investigations to scale naturally up to preset_max.
+    investigations to scale naturally up to preset_max, and respects long-form presets (>300s).
     """
     low = max(45.0, float(preset_min))
     high = max(low, float(preset_max))
+    if float(preset_target) > 300.0 or high > 360.0:
+        depth_factor = min(1.0, max(0.25, (int(total_claims) - 6) / 10.0))
+        base = low + (float(preset_target) - low) * depth_factor
+        if int(total_claims) >= 16 and float(verified_primary_ratio) >= 0.25:
+            base = min(high, base + 0.35 * (high - float(preset_target)))
+        if float(verified_primary_ratio) < 0.20:
+            base = min(base, max(low, float(preset_target)))
+        return round(max(low, min(high, float(base))), 1)
+
     base = 180.0 + 12.0 * max(0, int(total_claims) - 8)
     if base < float(preset_target) and int(total_claims) >= 12:
         base = float(preset_target)
@@ -228,7 +253,7 @@ def compute_ledger_adaptive_duration_target(
     if int(total_claims) < 10:
         base = min(base, max(low, 195.0))
     if float(verified_primary_ratio) < 0.20:
-        base = min(base, 240.0)
+        base = min(base, max(low, 240.0))
     return round(float(base), 1)
 
 

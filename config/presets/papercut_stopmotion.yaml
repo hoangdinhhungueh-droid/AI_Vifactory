@@ -1,14 +1,14 @@
 name: papercut_stopmotion
-description: "2.5D Multi-Subject Story Papercut Stop-Motion Engine v3.1 (Chunked Zero-Fallback Director, 8fps Stepped Cadence, Surgical Watermark Delogo, Adaptive Exposure Guard, Localized Chapters)"
+description: "2.5D Multi-Subject Story Papercut Stop-Motion Engine v3.2 (YouTube Long-Form 8-9m Option A, kf Subkara Burn-In, Stereo AAC, 8fps Stepped Cadence, Surgical Watermark Delogo, Adaptive Exposure Guard, Localized Chapters)"
 visual_style: papercut_stopmotion
 aspect: "16:9"
 resolution:
   width: 1920
   height: 1080
 duration_window_s:
-  min: 45
-  target: 220
-  max: 300
+  min: 480
+  target: 510
+  max: 660
 narration:
   wpm_estimate: 125
   pause_budget_ratio: 0.07
@@ -16,10 +16,10 @@ narration:
     KR: 4.7
     JA: 6.0
   word_budget:
-    min: 95
-    max: 450
-beat_duration_min_s: 2.4
-beat_duration_max_s: 3.85
+    min: 920
+    max: 1450
+beat_duration_min_s: 4.0
+beat_duration_max_s: 6.5
 max_supporting_objects: 5
 beats:
   - id: cold_strike
@@ -41,7 +41,7 @@ image_model: nano_banana_2
 video_model: omni
 stopmotion_fps: 8
 enable_stat_stamps: false
-burn_subtitles: false
+burn_subtitles: true
 vignette_strength: 0.58
 blink_transition_frames: 2
 bgm_db: -22.0

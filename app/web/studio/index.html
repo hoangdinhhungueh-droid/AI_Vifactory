@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Video Factory Studio — Từ Khóa Đến Phim Tài Liệu</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="studio.css" />
+</head>
+<body>
+  <div id="studio-app" class="app-shell">
+    <!-- Top Studio Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-toggle-rail" class="btn btn-ghost btn-icon-mobile" type="button" aria-label="Mở danh sách tập" aria-expanded="false">
+          <span aria-hidden="true">&#9776;</span>
+        </button>
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">VF</span>
+          <div class="brand-copy">
+            <span class="brand-title">AI Video Factory Studio</span>
+            <span class="brand-subtitle">Canonical Pipeline 2.0 &middot; Option A Long-Form</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="fleet-pill" class="status-pill status-pill-ok" title="Đội hình Google Flow AI Pro đang khóa chế độ x1">
+          <span class="dot dot-ok" aria-hidden="true"></span>
+          <span id="fleet-pill-text">Omni Fleet: 5 Acc &middot; x1</span>
+        </div>
+        <button id="btn-refresh-all" class="btn btn-secondary" type="button">Làm Mới</button>
+        <button id="btn-open-create" class="btn btn-primary" type="button">+ Tạo Video Từ Từ Khóa</button>
+      </div>
+    </header>
+
+    <div class="workspace-grid">
+      <!-- Left Rail: Episode Library + Omni Fleet -->
+      <aside id="left-rail" class="left-rail" aria-label="Thư viện tập và đội hình Omni">
+        <section class="rail-section">
+          <div class="rail-header">
+            <h2 class="rail-title">Danh Sách Tập (<span id="ep-count">0</span>)</h2>
+          </div>
+          <label class="sr-only" for="ep-search">Tìm kiếm tập theo từ khóa hoặc mã</label>
+          <input id="ep-search" class="input-control" type="search" placeholder="Tìm mã tập, tiêu đề..." autocomplete="off" />
+          <div class="market-filters" role="group" aria-label="Lọc theo thị trường">
+            <button class="filter-chip is-active" type="button" data-market="ALL">Tất cả</button>
+            <button class="filter-chip" type="button" data-market="KR">KR</button>
+            <button class="filter-chip" type="button" data-market="EN">EN</button>
+            <button class="filter-chip" type="button" data-market="JA">JA</button>
+            <button class="filter-chip" type="button" data-market="VN">VN</button>
+          </div>
+          <div id="episode-list" class="episode-list" role="list"></div>
+        </section>
+
+        <section class="rail-section rail-fleet">
+          <div class="rail-header">
+            <h2 class="rail-title">Dàn Omni 5 Acc (x1)</h2>
+            <span id="fleet-model-badge" class="badge badge-neutral">Omni 1.2</span>
+          </div>
+          <div id="fleet-list" class="fleet-list"></div>
+        </section>
+      </aside>
+
+      <!-- Main Studio Stage -->
+      <main class="main-stage" id="main-stage">
+        <!-- Episode Banner -->
+        <section class="episode-banner">
+          <div class="episode-banner-info">
+            <div class="episode-kicker-row">
+              <span id="active-run-id" class="mono-tag">Chưa chọn tập</span>
+              <span id="active-market-badge" class="badge badge-neutral">--</span>
+              <span id="active-preset-badge" class="badge badge-neutral">--</span>
+              <span id="active-qc-badge" class="badge badge-neutral">QC: --</span>
+            </div>
+            <h1 id="active-title" class="episode-title">AI Video Factory Studio</h1>
+            <p id="active-meta" class="episode-meta">Chọn một tập bên trái hoặc nhập từ khóa để khởi tạo quy trình sản xuất S01 &rarr; S11.</p>
+          </div>
+
+          <div class="episode-quick-stats">
+            <div class="stat-chip">
+              <span class="stat-label">Thời Lượng</span>
+              <span id="stat-duration" class="stat-value">--</span>
+            </div>
+            <div class="stat-chip">
+              <span class="stat-label">Phân Cảnh</span>
+              <span id="stat-scenes" class="stat-value">--</span>
+            </div>
+            <div class="stat-chip">
+              <span class="stat-label">Subkara</span>
+              <span id="stat-subkara" class="stat-value">--</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 11-Stage Pipeline Stepper + Human Gates -->
+        <section class="stepper-panel" aria-label="Tiến trình pipeline S01 đến S11">
+          <div class="stepper-head">
+            <h2 class="panel-subtitle">Mốc Pipeline S01 &rarr; S11</h2>
+            <div id="human-gates-bar" class="gates-bar"></div>
+          </div>
+          <div id="stage-stepper" class="stage-stepper" role="list"></div>
+        </section>
+
+        <!-- Primary Workspace Tabs -->
+        <nav class="studio-tabs" role="tablist" aria-label="Khu vực làm việc Studio">
+          <button id="tab-btn-create" class="tab-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-create" data-tab="create">
+            Khởi Tạo &amp; Tiến Trình
+          </button>
+          <button id="tab-btn-scenes" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-scenes" data-tab="scenes">
+            Phân Cảnh Storyboard <span id="tab-scenes-count" class="tab-counter">0</span>
+          </button>
+          <button id="tab-btn-subkara" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-subkara" data-tab="subkara">
+            Subkara &amp; Âm Thanh <span id="tab-cues-count" class="tab-counter">0</span>
+          </button>
+          <button id="tab-btn-render" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-render" data-tab="render">
+            Thành Phẩm MP4 &amp; QC
+          </button>
+        </nav>
+
+        <!-- Tab 1: Keyword Launcher + Live Job Monitor + Script Beats -->
+        <section id="panel-create" class="tab-panel is-active" role="tabpanel" aria-labelledby="tab-btn-create">
+          <div class="two-col-grid">
+            <article class="card">
+              <div class="card-head">
+                <h2 class="card-title">Khởi Tạo Video Từ Từ Khóa</h2>
+                <span class="badge badge-neutral">Live Pipeline</span>
+              </div>
+              <form id="launch-form" class="studio-form">
+                <div class="field-group">
+                  <label class="field-label" for="input-keyword">Từ Khóa / Chủ Đề Điều Tra *</label>
+                  <input id="input-keyword" class="input-control" type="text" required minlength="2" placeholder="Ví dụ: 삼성전자 HBM 수율 비밀, NVIDIA export probe..." />
+                </div>
+
+                <div class="form-row-2">
+                  <div class="field-group">
+                    <label class="field-label" for="select-market">Thị Trường</label>
+                    <select id="select-market" class="input-control">
+                      <option value="KR">KR — Hàn Quốc (한국어)</option>
+                      <option value="EN">EN — Quốc Tế (English)</option>
+                      <option value="JA">JA — Nhật Bản (日本語)</option>
+                      <option value="VN">VN — Việt Nam (Tiếng Việt)</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="select-preset">Preset Động Học &amp; Thời Lượng</label>
+                    <select id="select-preset" class="input-control"></select>
+                  </div>
+                </div>
+
+                <div id="preset-info-line" class="info-banner">Đang tải cấu hình preset...</div>
+
+                <div class="checkbox-row">
+                  <label class="check-label">
+                    <input id="chk-burn-sub" type="checkbox" checked />
+                    <span>Bật phụ đề Subkara chữ nổi (<code>{\kf}</code> word-by-word)</span>
+                  </label>
+                  <label class="check-label">
+                    <input id="chk-auto-mode" type="checkbox" />
+                    <span>Chạy tự động S01 &rarr; S11 (không dừng ở Human Gates)</span>
+                  </label>
+                </div>
+
+                <div class="form-actions">
+                  <button id="btn-launch-pipeline" class="btn btn-primary" type="submit">Khởi Chạy Pipeline S01 &rarr; S11</button>
+                  <span id="launch-feedback" class="form-feedback" role="status" aria-live="polite"></span>
+                </div>
+              </form>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <h2 class="card-title">Nhật Ký Tiến Trình Trực Tiếp</h2>
+                <div class="inline-actions">
+                  <select id="select-job" class="input-control input-compact" aria-label="Chọn tiến trình đang chạy"></select>
+                  <button id="btn-stop-job" class="btn btn-danger btn-compact" type="button" disabled>Dừng Job</button>
+                </div>
+              </div>
+              <pre id="job-log-console" class="log-console">Chưa có tiến trình chạy trong phiên này. Chọn tập hoặc khởi chạy từ khóa mới.</pre>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-head">
+              <h2 class="card-title">Cấu Trúc Kịch Bản 5 Beat (S03 Script)</h2>
+              <span id="script-stats-badge" class="badge badge-neutral">--</span>
+            </div>
+            <div id="script-beats-list" class="beats-grid"></div>
+          </article>
+        </section>
+
+        <!-- Tab 2: Per-Scene Storyboard Gallery -->
+        <section id="panel-scenes" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-scenes" hidden>
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <label class="sr-only" for="scene-search">Tìm lời thoại hoặc scene_id</label>
+              <input id="scene-search" class="input-control input-search" type="search" placeholder="Lọc phân cảnh theo lời thoại, cảnh, hero..." />
+            </div>
+            <div class="toolbar-right">
+              <button id="btn-play-all-clips" class="btn btn-secondary" type="button">Hiện Ảnh Gốc (PNG)</button>
+              <button id="btn-switch-to-videos" class="btn btn-secondary" type="button">Chuyển Tất Cả Sang Video (MP4)</button>
+            </div>
+          </div>
+          <div id="storyboard-grid" class="storyboard-grid"></div>
+        </section>
+
+        <!-- Tab 3: Word-Level Subkara & Audio Room -->
+        <section id="panel-subkara" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-subkara" hidden>
+          <article class="card">
+            <div class="card-head">
+              <h2 class="card-title">Trình Phát Voiceover &amp; Kiểm Tra Subkara</h2>
+              <div class="inline-actions">
+                <span id="subkara-font-badge" class="badge badge-neutral">Font: --</span>
+                <span id="subkara-kf-badge" class="badge badge-neutral">Karaoke {\kf}: --</span>
+                <a id="link-download-ass" class="btn btn-secondary btn-compact" href="#" download hidden>Tải subtitles.ass</a>
+              </div>
+            </div>
+            <div class="audio-stage">
+              <audio id="voice-player" class="audio-player" controls preload="metadata"></audio>
+              <div id="active-karaoke-banner" class="karaoke-live-banner">Nhấn phát audio hoặc bấm vào một dòng thoại bên dưới để đồng bộ Subkara.</div>
+            </div>
+            <div id="subkara-cue-list" class="cue-list"></div>
+          </article>
+        </section>
+
+        <!-- Tab 4: Final Render Player, Chapters & QC -->
+        <section id="panel-render" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-render" hidden>
+          <div class="render-grid">
+            <article class="card render-player-card">
+              <div class="card-head">
+                <h2 class="card-title">Video Thành Phẩm (10_render/final.mp4)</h2>
+                <div class="inline-actions">
+                  <a id="link-master-sheet" class="btn btn-secondary btn-compact" href="#" target="_blank" rel="noopener" hidden>Mở Master Sheet</a>
+                  <a id="link-download-mp4" class="btn btn-primary btn-compact" href="#" download hidden>Tải Final MP4</a>
+                </div>
+              </div>
+              <div id="final-video-wrap" class="video-stage">
+                <video id="final-video-player" class="final-video" controls preload="metadata"></video>
+                <div id="final-video-empty" class="empty-box" hidden>Tập này chưa hoàn tất bước S10 Master Render.</div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <h2 class="card-title">Chương Hồi (Chapters) &amp; Kiểm Định S11 QC</h2>
+              </div>
+              <div id="qc-metrics-grid" class="qc-grid"></div>
+              <h3 class="sub-section-title">Mốc Chương YouTube (Nhấp để tua video)</h3>
+              <div id="chapters-list" class="chapters-list"></div>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Remote Access Auth Modal (Shown ONLY when remote VPS requires VF_API_TOKEN) -->
+  <div id="auth-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <h2 id="auth-modal-title" class="card-title">Xác Thực Truy Cập Studio (VPS)</h2>
+      <p class="modal-desc">Môi trường từ xa bật bảo vệ fail-closed. Nhập <code>VF_API_TOKEN</code> để truy cập dữ liệu sản xuất và khởi chạy pipeline.</p>
+      <form id="auth-form" class="studio-form">
+        <div class="field-group">
+          <label class="field-label" for="input-api-token">Mã Token API</label>
+          <input id="input-api-token" class="input-control" type="password" required autocomplete="current-password" placeholder="Nhập VF_API_TOKEN..." />
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Mở Khóa Studio</button>
+          <span id="auth-error" class="form-feedback text-danger"></span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="studio.js" defer></script>
+</body>
+</html>

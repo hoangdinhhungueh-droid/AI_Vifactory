@@ -1059,6 +1059,16 @@ def _run_papercut_stopmotion_director(
     s5_timeout = float(getattr(llm_cfg, "s05_timeout_sec", 180.0) or 180.0)
     s5_reasoning_effort = getattr(llm_cfg, "s05_reasoning_effort", "low")
 
+    preset_obj = getattr(ctx, "preset", None)
+    p_min_beat = float(getattr(preset_obj, "beat_duration_min_s", 2.4) or 2.4) if preset_obj else 2.4
+    p_max_beat = float(getattr(preset_obj, "beat_duration_max_s", 5.8) or 5.8) if preset_obj else 5.8
+    p_burn_sub = getattr(preset_obj, "burn_subtitles", None) if preset_obj else None
+    p_sm_fps = int(getattr(preset_obj, "stopmotion_fps", 8) or 8) if preset_obj else 8
+    p_stamps = bool(getattr(preset_obj, "enable_stat_stamps", False)) if preset_obj else False
+    p_vig = float(getattr(preset_obj, "vignette_strength", 0.58) or 0.58) if preset_obj else 0.58
+    p_blink = int(getattr(preset_obj, "blink_transition_frames", 2) or 2) if preset_obj else 2
+    p_bgm = float(getattr(preset_obj, "bgm_db", -22.0) if preset_obj and getattr(preset_obj, "bgm_db", None) is not None else -22.0)
+
     plan = direct_papercut_stopmotion_plan(
         run_id=ctx.run_id,
         transcript_segments=whisper_segs,
@@ -1068,6 +1078,14 @@ def _run_papercut_stopmotion_director(
         title=ep_title,
         max_duration_sec=float(max_dur) if max_dur else None,
         dry_run=bool(ctx.dry_run),
+        enable_stat_stamps=p_stamps,
+        min_beat_s=p_min_beat,
+        max_beat_s=p_max_beat,
+        burn_subtitles=bool(p_burn_sub) if p_burn_sub is not None else None,
+        stopmotion_fps=p_sm_fps,
+        vignette_strength=p_vig,
+        blink_transition_frames=p_blink,
+        bgm_db=p_bgm,
         model=s5_model,
         fallback_model=s5_fallback,
         max_tokens=s5_max_tokens,

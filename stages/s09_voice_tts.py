@@ -14,6 +14,7 @@ import concurrent.futures
 import difflib
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -49,6 +50,118 @@ def _resolve_lang(market: str) -> str:
     """Maps canonical market identifier to ISO 639-1 language code."""
     m = market.strip().upper()
     return {"JA": "ja", "JP": "ja", "KO": "ko", "KR": "ko", "VI": "vi", "VN": "vi"}.get(m, "en")
+
+
+def _resolve_ass_font(market: str) -> str:
+    """Selects OS-appropriate CJK or Latin broadcast font for libass karaoke burn-in."""
+    m = (market or "EN").strip().upper()
+    is_windows = os.name == "nt"
+    if m in ("KR", "KO"):
+        return "Malgun Gothic" if is_windows else "Noto Sans CJK KR"
+    if m in ("JA", "JP"):
+        return "Yu Gothic" if is_windows else "Noto Sans CJK JP"
+    return "Arial"
+
+
+def _escape_ass_text(raw: str) -> str:
+    return str(raw or "").replace("\\", r"\\").replace("{", "(").replace("}", ")")
+
+
+def _chunk_words_for_karaoke(
+    words: List[Dict[str, Any]],
+    market: str,
+) -> List[List[Dict[str, Any]]]:
+    """Splits a segment's timed words into balanced single-line display chunks."""
+    m = (market or "EN").strip().upper()
+    max_chars = 24 if m in ("KR", "KO", "JA", "JP") else 44
+    max_dur_s = 4.6
+    chunks: List[List[Dict[str, Any]]] = []
+    cur: List[Dict[str, Any]] = []
+    cur_chars = 0
+    for w in words:
+        tok = str(w.get("word") or "").strip()
+        if not tok:
+            continue
+        sep = 1 if (cur and m not in ("JA", "JP")) else 0
+        next_dur = float(w["end"]) - float(cur[0]["start"]) if cur else 0.0
+        if cur and (cur_chars + sep + len(tok) > max_chars or next_dur > max_dur_s):
+            chunks.append(cur)
+            cur = []
+            cur_chars = 0
+            sep = 0
+        cur.append(w)
+        cur_chars += sep + len(tok)
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def build_karaoke_ass_content(
+    segments: List[Dict[str, Any]],
+    market: str = "EN",
+) -> str:
+    """Builds ASS subtitle script with genuine word-by-word {\\kf} karaoke timing sweeps."""
+    font_name = _resolve_ass_font(market)
+    m = (market or "EN").strip().upper()
+    join_sep = "" if m in ("JA", "JP") else " "
+    font_size = 62 if m in ("KR", "KO", "JA", "JP") else 58
+
+    ass_events: List[str] = []
+    for seg in segments:
+        seg_words = [w for w in (seg.get("words") or []) if str(w.get("word") or "").strip()]
+        if not seg_words:
+            seg_text = _escape_ass_text(str(seg.get("text") or "").strip())
+            if seg_text:
+                ass_events.append(
+                    f"Dialogue: 0,{_to_ass_time(seg['start'])},{_to_ass_time(seg['end'])},Default,,0,0,0,,{seg_text}"
+                )
+            continue
+
+        for chunk in _chunk_words_for_karaoke(seg_words, m):
+            c_start = float(chunk[0]["start"])
+            c_end = max(c_start + 0.1, float(chunk[-1]["end"]))
+            parts: List[str] = []
+            cursor_t = c_start
+            for w_idx, w in enumerate(chunk):
+                w_s = max(cursor_t, float(w["start"]))
+                w_e = max(w_s + 0.04, float(w["end"]))
+                if w_s - cursor_t >= 0.04:
+                    gap_cs = max(1, int(round((w_s - cursor_t) * 100.0)))
+                    parts.append(f"{{\\k{gap_cs}}}")
+                dur_cs = max(5, int(round((w_e - w_s) * 100.0)))
+                prefix = join_sep if w_idx > 0 else ""
+                tok_esc = _escape_ass_text(str(w["word"]).strip())
+                parts.append(f"{{\\kf{dur_cs}}}{prefix}{tok_esc}")
+                cursor_t = w_e
+            line_text = "".join(parts).strip()
+            if line_text:
+                ass_events.append(
+                    f"Dialogue: 0,{_to_ass_time(c_start)},{_to_ass_time(c_end)},Default,,0,0,0,,{line_text}"
+                )
+
+    if not ass_events:
+        ass_events.append("Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,AI Video Factory")
+
+    # High-contrast broadcast palette: SecondaryColour = Archival Cream (#F4F1EA), PrimaryColour = Amber Sweep (#FFD946 in BGR)
+    ass_lines = [
+        "[Script Info]",
+        "Title: Vox Tactile Subkara",
+        "ScriptType: v4.00+",
+        "WrapStyle: 0",
+        "ScaledBorderAndShadow: yes",
+        "YCbCr Matrix: TV.709",
+        "PlayResX: 1920",
+        "PlayResY: 1080",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Default,{font_name},{font_size},&H0046D9FF,&H00EAF1F4,&H00121418,&H960C0E12,-1,0,0,0,100,100,0,0,1,4,2,2,80,80,72,1",
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    ass_lines.extend(ass_events)
+    return "\n".join(ass_lines) + "\n"
 
 
 async def _synthesize_edge_tts_stream(
@@ -600,15 +713,9 @@ def run(ctx: RunContext) -> StageArtifact:
         if seg_words:
             segments = [{"start": 0.0, "end": round(actual_total_dur, 3), "text": full_text, "words": seg_words}]
 
-    # Flatten KaraokeWord list + generate ASS file strictly from measured segments
+    # Flatten KaraokeWord list + generate ASS Subkara strictly from measured segments
     subtitles: List[Dict[str, Any]] = []
-    ass_events: List[str] = []
     for seg in segments:
-        seg_text = str(seg.get("text") or "").strip()
-        if seg_text:
-            ass_events.append(
-                f"Dialogue: 0,{_to_ass_time(seg['start'])},{_to_ass_time(seg['end'])},Default,,0,0,0,,{seg_text}"
-            )
         for w in seg.get("words") or []:
             w_s = float(w["start"])
             w_e = float(w["end"])
@@ -619,9 +726,6 @@ def run(ctx: RunContext) -> StageArtifact:
                 start_ms=round(w_s * 1000.0, 1),
                 end_ms=round(w_e * 1000.0, 1),
             ).model_dump())
-
-    if not ass_events:
-        ass_events.append("Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,AI Video Factory")
 
     subtitles_file.write_text(json.dumps(subtitles, indent=2, ensure_ascii=False), encoding="utf-8")
     segments_file.write_text(
@@ -634,25 +738,7 @@ def run(ctx: RunContext) -> StageArtifact:
     )
 
     ass_file = ctx.paths.audio_dir / "subtitles.ass"
-    ass_lines = [
-        "[Script Info]",
-        "Title: Vox Tactile Subtitles",
-        "ScriptType: v4.00+",
-        "WrapStyle: 0",
-        "ScaledBorderAndShadow: yes",
-        "YCbCr Matrix: TV.709",
-        "PlayResX: 1920",
-        "PlayResY: 1080",
-        "",
-        "[V4+ Styles]",
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        "Style: Default,Arial,64,&H00FFFFFF,&H0000FFFF,&H00141414,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,80,80,90,1",
-        "",
-        "[Events]",
-        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-    ]
-    ass_lines.extend(ass_events)
-    ass_file.write_text("\n".join(ass_lines), encoding="utf-8")
+    ass_file.write_text(build_karaoke_ass_content(segments, market=market), encoding="utf-8")
 
     measured_duration_s = round(actual_total_dur, 3)
     if not is_min_profile and ctx.preset and getattr(ctx.preset, "duration_window_s", None):

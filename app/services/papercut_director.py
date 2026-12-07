@@ -617,6 +617,13 @@ def direct_papercut_stopmotion_plan(
     max_duration_sec: Optional[float] = None,
     dry_run: bool = False,
     enable_stat_stamps: bool = False,
+    min_beat_s: float = 2.4,
+    max_beat_s: float = 5.8,
+    burn_subtitles: Optional[bool] = None,
+    stopmotion_fps: int = 8,
+    vignette_strength: float = 0.58,
+    blink_transition_frames: int = 2,
+    bgm_db: float = -22.0,
     model: str = "claude-opus-5-5",
     fallback_model: Optional[str] = "gpt-6.2-astra",
     max_tokens: int = 16000,
@@ -624,7 +631,14 @@ def direct_papercut_stopmotion_plan(
     reasoning_effort: Optional[str] = "low",
 ) -> Dict[str, Any]:
     """Generates and validates a complete 2.5D multi-subject story papercut stop-motion plan (v3)."""
-    beats = segment_transcript_into_beats(transcript_segments, max_duration_sec=max_duration_sec)
+    eff_min_beat = max(1.8, float(min_beat_s or 2.4))
+    eff_max_beat = max(eff_min_beat + 0.5, float(max_beat_s or 5.8))
+    beats = segment_transcript_into_beats(
+        transcript_segments,
+        max_duration_sec=max_duration_sec,
+        min_beat_s=eff_min_beat,
+        max_beat_s=eff_max_beat,
+    )
     duration = float(beats[-1]["end"])
     image_spec = IMAGE_PROMPT_SPEC_PATH.read_text(encoding="utf-8")
     video_template = VIDEO_PROMPT_SPEC_PATH.read_text(encoding="utf-8")
@@ -859,16 +873,21 @@ def direct_papercut_stopmotion_plan(
         "audio": str(audio_path),
         "duration": round(duration, 3),
         "max_duration_cap_sec": max_duration_sec,
-        "stopmotion_fps": 8,
+        "beat_duration_min_s": eff_min_beat,
+        "beat_duration_max_s": eff_max_beat,
+        "stopmotion_fps": int(stopmotion_fps),
         "enable_stat_stamps": bool(enable_stat_stamps),
-        "vignette_strength": 0.58,
-        "blink_transition_frames": 2,
+        "vignette_strength": float(vignette_strength),
+        "blink_transition_frames": int(blink_transition_frames),
+        "bgm_db": float(bgm_db),
         "total_scenes": len(directed_scenes),
         "llm_directed_scenes": llm_directed_count,
         "fallback_scenes": fallback_count,
         "llm_telemetry": llm_telemetry,
         "scenes": directed_scenes,
     }
+    if burn_subtitles is not None:
+        plan["burn_subtitles"] = bool(burn_subtitles)
     audit = audit_papercut_plan(plan)
     plan["audit"] = audit
     if not audit["passed"]:

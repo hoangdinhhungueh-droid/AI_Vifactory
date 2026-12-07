@@ -197,6 +197,7 @@ def _encode_normalized_aac(
     target_i: float,
     target_tp: float,
     limiter_db: float,
+    channels: int = 2,
 ) -> None:
     """Runs two-pass EBU R128 loudnorm chained into a transparent lookahead limiter before AAC encoding."""
     loudnorm_filter = build_twopass_loudnorm_filter(
@@ -208,6 +209,7 @@ def _encode_normalized_aac(
         ffmpeg_bin, "-y",
         "-i", str(src_wav),
         "-ar", "48000",
+        "-ac", str(max(1, int(channels))),
         "-af", af_chain,
         "-c:a", "aac",
         "-b:a", "256k",
