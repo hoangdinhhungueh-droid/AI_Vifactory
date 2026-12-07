@@ -760,3 +760,18 @@ def test_canonical_flow_account_ssot_parity(tmp_path: Path) -> None:
         assert clip["account_slot"] in canonical_list
         assert clip["flow_slot"] == clip["account_slot"]
 
+
+def test_run_paths_resolve_audio_path_cross_os_fallback(tmp_path: Path) -> None:
+    """Verifies RunPaths maps a foreign VPS POSIX audio path to local workspace audio_dir."""
+    from core.paths import RunPaths
+
+    paths = RunPaths(tmp_path / "KR_EP9999_cross_os")
+    paths.ensure_dirs()
+    local_mp3 = paths.audio_dir / "voice_narration.mp3"
+    local_mp3.write_bytes(b"ID3" + b"\x00" * 128)
+
+    resolved = paths.resolve_audio_path("/var/vf/episodes/KR_EP9999_cross_os/audio/voice_narration.mp3")
+    assert resolved == local_mp3
+    assert resolved.exists()
+
+

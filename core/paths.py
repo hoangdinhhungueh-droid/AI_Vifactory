@@ -89,6 +89,23 @@ class RunPaths:
         """Directory containing voice narration mp3/wav and whisper word timestamps."""
         return self.root / "audio"
 
+    def resolve_audio_path(self, raw_audio_file: Optional[str] = None) -> Path:
+        """Resolve S09 audio path across VPS Linux and Windows Local filesystems."""
+        raw_str = str(raw_audio_file).strip() if raw_audio_file else ""
+        if raw_str:
+            candidate = Path(raw_str)
+            if candidate.exists():
+                return candidate
+            basename = raw_str.replace("\\", "/").rsplit("/", 1)[-1]
+            if basename:
+                local_named = self.audio_dir / basename
+                if local_named.exists():
+                    return local_named
+        default_audio = self.audio_dir / "voice_narration.mp3"
+        if default_audio.exists():
+            return default_audio
+        return Path(raw_str) if raw_str else default_audio
+
     @property
     def blocks_dir(self) -> Path:
         """Directory containing structured sequence block folders."""

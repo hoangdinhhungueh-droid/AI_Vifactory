@@ -1022,7 +1022,7 @@ def _run_papercut_stopmotion_director(
             f"[s05_director_plan] Papercut stop-motion mode requires S09 voice & ASR artifact at '{s9_path}'."
         )
     s9_payload = json.loads(s9_path.read_text(encoding="utf-8")).get("payload", {})
-    audio_path = Path(str(s9_payload.get("audio_file") or (ctx.paths.audio_dir / "voice_narration.mp3")))
+    audio_path = ctx.paths.resolve_audio_path(s9_payload.get("audio_file"))
     if not audio_path.exists():
         raise FileNotFoundError(f"[s05_director_plan] S09 audio file missing at '{audio_path}'")
 
@@ -1130,7 +1130,7 @@ def _run_papertrails_voice_first_director(
             f"Execute Stage S09 before S05 (--only s09_voice_tts)."
         )
     s9_payload = json.loads(s9_path.read_text(encoding="utf-8")).get("payload", {})
-    audio_path = Path(str(s9_payload.get("audio_file") or (ctx.paths.audio_dir / "voice_narration.mp3")))
+    audio_path = ctx.paths.resolve_audio_path(s9_payload.get("audio_file"))
     if not audio_path.exists():
         raise FileNotFoundError(f"[s05_director_plan] S09 audio file missing at '{audio_path}'")
 

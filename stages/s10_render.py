@@ -797,7 +797,8 @@ def _run_stage_s10_internal(ctx: RunContext, start_ts: float) -> StageArtifact:
     s9_data = json.loads(s9_path.read_text(encoding="utf-8"))
 
     clips = s8_data.get("payload", {}).get("clips", [])
-    audio_file = s9_data.get("payload", {}).get("audio_file", "")
+    raw_audio_file = s9_data.get("payload", {}).get("audio_file", "")
+    audio_file = str(ctx.paths.resolve_audio_path(raw_audio_file)) if raw_audio_file else ""
     subtitles = s9_data.get("payload", {}).get("subtitles", [])
 
     audio_duration_sec = float(s9_data.get("payload", {}).get("total_duration_sec") or 0.0)

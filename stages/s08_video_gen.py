@@ -504,10 +504,10 @@ def run(ctx: RunContext) -> StageArtifact:
     if audio_dur <= 0.0 and s9_path.exists():
         try:
             s9_data = json.loads(s9_path.read_text(encoding="utf-8"))
-            audio_f = s9_data.get("payload", {}).get("audio_file")
-            if audio_f and Path(audio_f).exists():
+            audio_f = ctx.paths.resolve_audio_path(s9_data.get("payload", {}).get("audio_file"))
+            if audio_f.exists():
                 from vox.qa.gates import probe_media_file
-                a_info = probe_media_file(Path(audio_f))
+                a_info = probe_media_file(audio_f)
                 audio_dur = float(a_info.get("format", {}).get("duration", "0"))
             if audio_dur <= 0.0:
                 audio_dur = float(s9_data.get("payload", {}).get("total_duration_sec", 0.0))
