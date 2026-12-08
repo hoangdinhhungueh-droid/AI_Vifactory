@@ -12,6 +12,7 @@
     showVideoAll: false,
     activeJobId: null,
     jobSource: null,
+    progressSource: null,
     presetsMap: {},
   };
 
@@ -20,6 +21,9 @@
     btnToggleRail: document.getElementById("btn-toggle-rail"),
     btnRefresh: document.getElementById("btn-refresh-all"),
     btnOpenCreate: document.getElementById("btn-open-create"),
+    tgSyncPill: document.getElementById("tg-sync-pill"),
+    tgSyncDot: document.getElementById("tg-sync-dot"),
+    tgSyncText: document.getElementById("tg-sync-text"),
     fleetPillText: document.getElementById("fleet-pill-text"),
     fleetList: document.getElementById("fleet-list"),
     fleetModelBadge: document.getElementById("fleet-model-badge"),
@@ -39,8 +43,17 @@
     humanGatesBar: document.getElementById("human-gates-bar"),
     tabBtns: Array.from(document.querySelectorAll(".tab-btn")),
     tabPanels: Array.from(document.querySelectorAll(".tab-panel")),
+    tabLineageCount: document.getElementById("tab-lineage-count"),
     tabScenesCount: document.getElementById("tab-scenes-count"),
     tabCuesCount: document.getElementById("tab-cues-count"),
+    lineageSyncBadge: document.getElementById("lineage-sync-badge"),
+    hgSyncCards: document.getElementById("hg-sync-cards"),
+    rotS07Badge: document.getElementById("rot-s07-badge"),
+    rotS07Body: document.getElementById("rot-s07-body"),
+    rotS08Badge: document.getElementById("rot-s08-badge"),
+    rotS08Body: document.getElementById("rot-s08-body"),
+    lineageDirBadge: document.getElementById("lineage-dir-badge"),
+    lineageChainList: document.getElementById("lineage-chain-list"),
     launchForm: document.getElementById("launch-form"),
     inputKeyword: document.getElementById("input-keyword"),
     selectMarket: document.getElementById("select-market"),
@@ -72,6 +85,7 @@
     qcMetricsGrid: document.getElementById("qc-metrics-grid"),
     chaptersList: document.getElementById("chapters-list"),
     authModal: document.getElementById("auth-modal"),
+    btnCloseAuth: document.getElementById("btn-close-auth"),
     authForm: document.getElementById("auth-form"),
     inputApiToken: document.getElementById("input-api-token"),
     authError: document.getElementById("auth-error"),
@@ -91,6 +105,14 @@
     const m = Math.floor(val / 60);
     const s = (val % 60).toFixed(1).padStart(4, "0");
     return `${m}:${s}`;
+  }
+
+  function fmtBytes(bytes) {
+    const n = Number(bytes || 0);
+    if (!n) return "";
+    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+    return `${n} B`;
   }
 
   function clearEl(node) {
@@ -200,10 +222,10 @@
       const top = makeEl("div", "ep-card-top");
       top.append(
         makeEl("span", "ep-card-id", ep.run_id),
-        makeEl("span", `badge ${ep.has_final_mp4 ? "badge-ok" : "badge-neutral"}`, ep.has_final_mp4 ? "MP4" : `${ep.done_stages}/${ep.total_stages}`)
+        makeEl("span", `badge ${ep.has_final_mp4 ? "badge-ok" : "badge-neutral"} tabular`, ep.has_final_mp4 ? "MP4" : `${ep.done_stages}/${ep.total_stages}`)
       );
       const title = makeEl("div", "ep-card-title", ep.title || ep.run_id);
-      const meta = makeEl("div", "ep-card-meta");
+      const meta = makeEl("div", "ep-card-meta tabular");
       meta.append(
         makeEl("span", "", `${ep.market} · ${ep.scene_count || 0} cảnh`),
         makeEl("span", "", fmtDuration(ep.duration_sec))
@@ -214,12 +236,209 @@
     });
   }
 
+  function renderHumanGateControls(runId, gates) {
+    clearEl(els.humanGatesBar);
+    clearEl(els.hgSyncCards);
+
+    (gates || []).forEach((g) => {
+      // Compact top bar badge
+      const chip = makeEl("div", "gate-chip");
+      const statusBadge = g.status === "approved"
+        ? makeEl("span", "badge badge-ok", `${g.gate_id}: Đã duyệt`)
+        : g.status === "rejected"
+          ? makeEl("span", "badge badge-fail", `${g.gate_id}: Từ chối`)
+          : g.status === "awaiting_approval"
+            ? makeEl("span", "badge badge-warn", `${g.gate_id}: Chờ duyệt`)
+            : makeEl("span", "badge badge-neutral", `${g.gate_id}: Khóa`);
+      chip.appendChild(statusBadge);
+      if (g.status === "awaiting_approval") {
+        const approveBtn = makeEl("button", "btn btn-primary btn-compact", "Duyệt & Tiếp");
+        approveBtn.type = "button";
+        approveBtn.addEventListener("click", () => decideGate(runId, g.gate_id, "approve", true));
+        chip.appendChild(approveBtn);
+      }
+      els.humanGatesBar.appendChild(chip);
+
+      // Detailed sync card inside Lineage tab
+      const card = makeEl("div", "hg-sync-card");
+      const top = makeEl("div", "hg-sync-top");
+      const badgeCls = g.status === "approved" ? "badge-ok" : g.status === "rejected" ? "badge-fail" : g.status === "awaiting_approval" ? "badge-warn" : "badge-neutral";
+      const badgeTxt = g.status === "approved" ? "Đã duyệt" : g.status === "rejected" ? "Từ chối" : g.status === "awaiting_approval" ? "Chờ duyệt" : "Đang khóa";
+      top.append(makeEl("strong", "", `${g.gate_id} · ${g.label}`), makeEl("span", `badge ${badgeCls}`, badgeTxt));
+
+      const srcTxt = g.source ? `Nguồn: ${g.source}` : "Nguồn: Chưa duyệt";
+      const timeTxt = g.updated_at ? ` · ${g.updated_at}` : "";
+      const meta = makeEl("div", "hg-sync-meta", `${srcTxt}${timeTxt}`);
+      if (g.note) meta.textContent += ` · Ghi chú: ${g.note}`;
+
+      const actions = makeEl("div", "inline-actions");
+      const btnApprove = makeEl("button", "btn btn-primary btn-compact", "Duyệt & Tiếp");
+      btnApprove.type = "button";
+      btnApprove.disabled = !runId || g.status === "locked";
+      btnApprove.addEventListener("click", () => decideGate(runId, g.gate_id, "approve", true));
+
+      const btnReject = makeEl("button", "btn btn-danger btn-compact", "Từ Chối");
+      btnReject.type = "button";
+      btnReject.disabled = !runId || g.status === "locked";
+      btnReject.addEventListener("click", () => decideGate(runId, g.gate_id, "reject", false));
+
+      const btnPushTg = makeEl("button", "btn btn-secondary btn-compact", "Gửi Lên Telegram");
+      btnPushTg.type = "button";
+      btnPushTg.disabled = !runId;
+      btnPushTg.addEventListener("click", () => pushGateToTelegram(runId, g.gate_id, btnPushTg));
+
+      actions.append(btnApprove, btnReject, btnPushTg);
+      card.append(top, meta, actions);
+      els.hgSyncCards.appendChild(card);
+    });
+  }
+
+  function renderRotationPanel(badgeEl, bodyEl, rot) {
+    clearEl(bodyEl);
+    if (!rot) {
+      badgeEl.textContent = "Chưa chạy";
+      badgeEl.className = "badge badge-neutral";
+      bodyEl.appendChild(makeEl("div", "empty-box", "Chưa có telemetry vòng quay Playwright."));
+      return;
+    }
+
+    const total = Number(rot.total_items || 0);
+    const done = Number(rot.completed_items || 0);
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    const st = rot.status || "pending";
+    badgeEl.textContent = `${st.toUpperCase()} · ${done}/${total} (${pct}%)`;
+    badgeEl.className = `badge tabular ${st === "done" ? "badge-ok" : st === "running" || st === "partial" ? "badge-warn" : "badge-neutral"}`;
+
+    const wrap = makeEl("div", "rot-progress-wrap");
+    const infoRow = makeEl("div", "scene-meta-row");
+    infoRow.append(
+      makeEl("span", "mono-tag", `Active: ${rot.active_account || "--"}${rot.current_scene_id ? " → " + rot.current_scene_id : ""}`),
+      makeEl("span", "badge badge-ok", `Quota: ${rot.output_quota || "x1"}`)
+    );
+    const track = makeEl("div", "rot-progress-track");
+    const fill = makeEl("div", "rot-progress-fill");
+    fill.style.width = `${pct}%`;
+    track.appendChild(fill);
+    wrap.append(infoRow, track);
+    bodyEl.appendChild(wrap);
+
+    const accGrid = makeEl("div", "rot-acc-grid");
+    const fleetOrder = rot.fleet_order || Object.keys(rot.accounts || {});
+    fleetOrder.forEach((accId) => {
+      const a = (rot.accounts || {})[accId] || { account_id: accId, status: "queued", completed_count: 0 };
+      const cell = makeEl("div", "rot-acc-cell");
+      const top = makeEl("div", "scene-meta-row");
+      const stCls = a.status === "done" || a.status === "active" ? "badge-ok" : a.status === "quota_exhausted" || a.status === "offline" ? "badge-fail" : "badge-neutral";
+      top.append(makeEl("strong", "fleet-id", accId), makeEl("span", `badge ${stCls}`, a.status || "queued"));
+      const stats = makeEl("div", "tabular", `Đã xử lý: ${a.completed_count || 0}${a.x1_verified ? " · x1 OK" : ""}`);
+      const evTxt = makeEl("div", "stat-label", a.last_event || "");
+      cell.append(top, stats, evTxt);
+      accGrid.appendChild(cell);
+    });
+    bodyEl.appendChild(accGrid);
+
+    const events = rot.recent_events || [];
+    if (events.length) {
+      const evBox = makeEl("div", "rot-events-list");
+      events.slice(-8).reverse().forEach((ev) => {
+        evBox.appendChild(makeEl("div", "", `[${ev.account_id || "-"}] ${ev.scene_id ? ev.scene_id + ": " : ""}${ev.detail || ev.event}`));
+      });
+      bodyEl.appendChild(evBox);
+    }
+  }
+
+  function renderAssetLineage(detail) {
+    const lineage = detail.lineage || [];
+    const fp = (detail.flow_progress || {}).stages || {};
+    els.tabLineageCount.textContent = String(lineage.length);
+    els.lineageDirBadge.textContent = `episodes/${detail.summary.run_id}/`;
+
+    renderRotationPanel(els.rotS07Badge, els.rotS07Body, fp.s07_image_gen);
+    renderRotationPanel(els.rotS08Badge, els.rotS08Body, fp.s08_video_gen);
+
+    clearEl(els.lineageChainList);
+    if (!lineage.length) {
+      els.lineageChainList.appendChild(makeEl("div", "empty-box", "Chưa có dữ liệu chuỗi chuyển giao."));
+      return;
+    }
+
+    lineage.forEach((step) => {
+      const row = makeEl("div", "lineage-row");
+
+      // Col 1: Stage & Runner
+      const cStage = makeEl("div", "lineage-col");
+      const stCls = step.status === "done" ? "badge-ok" : step.status === "running" ? "badge-warn" : step.status === "failed" ? "badge-fail" : "badge-neutral";
+      cStage.append(
+        makeEl("span", "lineage-col-label", "BƯỚC & MÔI TRƯỜNG"),
+        makeEl("strong", "", step.label || step.stage),
+        makeEl("span", `badge ${stCls}`, `${step.status}${step.latency_sec ? " · " + step.latency_sec + "s" : ""}`),
+        makeEl("span", "stat-label", step.runner || "")
+      );
+
+      // Col 2: Inputs loaded
+      const cIn = makeEl("div", "lineage-col");
+      cIn.appendChild(makeEl("span", "lineage-col-label", "NẠP TỪ BƯỚC TRƯỚC (INPUT)"));
+      const inList = makeEl("div", "asset-chip-list");
+      (step.inputs || []).forEach((inp) => {
+        const label = inp.count !== undefined ? `${inp.label} (${inp.count})` : inp.label;
+        const chip = inp.url ? makeEl("a", "asset-chip", label) : makeEl("span", `asset-chip ${inp.exists ? "" : "asset-chip-missing"}`, label);
+        if (inp.url) {
+          chip.href = inp.url;
+          chip.target = "_blank";
+          chip.rel = "noopener";
+        }
+        inList.appendChild(chip);
+      });
+      cIn.appendChild(inList);
+
+      // Col 3: Outputs stored
+      const cOut = makeEl("div", "lineage-col");
+      cOut.appendChild(makeEl("span", "lineage-col-label", `ASSET SINH RA & LƯU (${step.storage_dir})`));
+      const outList = makeEl("div", "asset-chip-list");
+      (step.outputs || []).forEach((out) => {
+        const sizeNote = out.size_bytes ? ` · ${fmtBytes(out.size_bytes)}` : "";
+        const cntNote = out.count !== undefined ? ` (${out.count})` : "";
+        const txt = `${out.label}${cntNote}${sizeNote}`;
+        const chip = out.url ? makeEl("a", "asset-chip", txt) : makeEl("span", `asset-chip ${out.exists ? "" : "asset-chip-missing"}`, txt);
+        if (out.url) {
+          chip.href = out.url;
+          chip.target = "_blank";
+          chip.rel = "noopener";
+        }
+        outList.appendChild(chip);
+      });
+      cOut.appendChild(outList);
+
+      // Col 4: Handoff + Human Gate
+      const cNext = makeEl("div", "lineage-col");
+      cNext.append(
+        makeEl("span", "lineage-col-label", "CHUYỂN GIAO & DUYỆT"),
+        makeEl("span", "hg-sync-meta", step.handoff || "")
+      );
+      if (step.gate_after) {
+        const g = step.gate_after;
+        const gCls = g.status === "approved" ? "badge-ok" : g.status === "awaiting_approval" ? "badge-warn" : g.status === "rejected" ? "badge-fail" : "badge-neutral";
+        cNext.appendChild(makeEl("span", `badge ${gCls}`, `${g.gate_id}: ${g.status}`));
+      }
+
+      row.append(cStage, cIn, cOut, cNext);
+      els.lineageChainList.appendChild(row);
+    });
+  }
+
   function renderEpisodeDetail(detail) {
     const sum = detail.summary || {};
     const qc = detail.qc || {};
     const ren = detail.render || {};
     const sub = detail.subtitles || {};
+    const tg = detail.telegram_sync || {};
     const scenes = detail.scenes || [];
+
+    els.tgSyncText.textContent = tg.enabled
+      ? `Telegram HG: Đồng bộ (${tg.poller_active ? "Poller ON" : "Broadcast ON"})`
+      : "Telegram HG: Offline (Chưa bật bot)";
+    els.tgSyncPill.className = `status-pill ${tg.enabled ? "status-pill-ok" : "status-pill-neutral"}`;
+    els.tgSyncDot.className = `dot ${tg.enabled ? "dot-ok" : "dot-neutral"}`;
 
     els.activeRunId.textContent = sum.run_id || "--";
     els.activeMarketBadge.textContent = sum.market || "--";
@@ -235,7 +454,6 @@
     els.tabScenesCount.textContent = String(scenes.length);
     els.tabCuesCount.textContent = String((sub.cues || []).length);
 
-    // Stage stepper
     clearEl(els.stageStepper);
     (detail.stages || []).forEach((st) => {
       const cls = st.status === "done"
@@ -249,33 +467,14 @@
       box.setAttribute("role", "listitem");
       box.append(
         makeEl("span", "stage-node-name", st.label),
-        makeEl("span", "stage-node-state", st.latency_sec ? `${st.status} · ${st.latency_sec}s` : st.status)
+        makeEl("span", "stage-node-state tabular", st.latency_sec ? `${st.status} · ${st.latency_sec}s` : st.status)
       );
       if (st.error) box.title = st.error;
       els.stageStepper.appendChild(box);
     });
 
-    // Human Gates
-    clearEl(els.humanGatesBar);
-    (detail.human_gates || []).forEach((g) => {
-      const chip = makeEl("div", "gate-chip");
-      const statusBadge = g.status === "approved"
-        ? makeEl("span", "badge badge-ok", `${g.gate_id}: Đã duyệt`)
-        : g.status === "rejected"
-          ? makeEl("span", "badge badge-fail", `${g.gate_id}: Từ chối`)
-          : g.status === "awaiting_approval"
-            ? makeEl("span", "badge badge-warn", `${g.gate_id}: Chờ duyệt`)
-            : makeEl("span", "badge badge-neutral", `${g.gate_id}: Khóa`);
-      chip.appendChild(statusBadge);
-      if (g.status === "awaiting_approval") {
-        const approveBtn = makeEl("button", "btn btn-primary btn-compact", "Duyệt & Tiếp");
-        approveBtn.type = "button";
-        approveBtn.addEventListener("click", () => decideGate(sum.run_id, g.gate_id, "approve", true));
-        chip.appendChild(approveBtn);
-      }
-      els.humanGatesBar.appendChild(chip);
-    });
-
+    renderHumanGateControls(sum.run_id, detail.human_gates || []);
+    renderAssetLineage(detail);
     renderScriptBeats(detail.script || {});
     renderStoryboard(scenes);
     renderSubkaraRoom(sub);
@@ -295,7 +494,7 @@
       const head = makeEl("div", "scene-meta-row");
       head.append(
         makeEl("span", "mono-tag", b.beat_id || "BEAT"),
-        makeEl("span", "badge badge-neutral", `${(b.lines || []).length} câu`)
+        makeEl("span", "badge badge-neutral tabular", `${(b.lines || []).length} câu`)
       );
       box.appendChild(head);
       (b.lines || []).forEach((ln) => {
@@ -348,7 +547,7 @@
       const body = makeEl("div", "scene-body");
       const metaRow = makeEl("div", "scene-meta-row");
       metaRow.append(
-        makeEl("span", "mono-tag", `${sc.scene_id} · ${fmtTimecode(sc.start)} → ${fmtTimecode(sc.end)} (${Number(sc.duration_sec || 0).toFixed(1)}s)`),
+        makeEl("span", "mono-tag tabular", `${sc.scene_id} · ${fmtTimecode(sc.start)} → ${fmtTimecode(sc.end)} (${Number(sc.duration_sec || 0).toFixed(1)}s)`),
         makeEl("span", "badge badge-neutral", sc.beat ? `Beat ${sc.beat}` : "Scene")
       );
 
@@ -410,7 +609,7 @@
       btn.dataset.start = String(cue.start);
       btn.dataset.end = String(cue.end);
       btn.append(
-        makeEl("span", "cue-time", `${fmtTimecode(cue.start)}–${fmtTimecode(cue.end)}`),
+        makeEl("span", "cue-time tabular", `${fmtTimecode(cue.start)}–${fmtTimecode(cue.end)}`),
         makeEl("span", "", cue.text || "")
       );
       btn.addEventListener("click", () => {
@@ -459,7 +658,7 @@
     clearEl(els.qcMetricsGrid);
     metrics.forEach(([label, val]) => {
       const cell = makeEl("div", "qc-cell");
-      cell.append(makeEl("span", "stat-label", label), makeEl("strong", "", val));
+      cell.append(makeEl("span", "stat-label", label), makeEl("strong", "tabular", val));
       els.qcMetricsGrid.appendChild(cell);
     });
 
@@ -472,7 +671,7 @@
     chapters.forEach((ch) => {
       const btn = makeEl("button", "chapter-btn");
       btn.type = "button";
-      btn.append(makeEl("span", "mono-tag", ch.timecode), makeEl("span", "", ch.title));
+      btn.append(makeEl("span", "mono-tag tabular", ch.timecode), makeEl("span", "", ch.title));
       btn.addEventListener("click", () => {
         if (!els.finalVideoPlayer.hidden) {
           els.finalVideoPlayer.currentTime = Number(ch.start_sec) || 0;
@@ -483,6 +682,34 @@
     });
   }
 
+  function attachEpisodeProgressStream(runId) {
+    if (state.progressSource) {
+      state.progressSource.close();
+      state.progressSource = null;
+    }
+    if (!runId) return;
+    const es = new EventSource(`/api/studio/episodes/${encodeURIComponent(runId)}/progress/stream`);
+    state.progressSource = es;
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "progress" && state.activeRunId === runId && state.activeDetail) {
+          const fp = (msg.flow_progress || {}).stages || {};
+          renderRotationPanel(els.rotS07Badge, els.rotS07Body, fp.s07_image_gen);
+          renderRotationPanel(els.rotS08Badge, els.rotS08Body, fp.s08_video_gen);
+          if (msg.human_gates) renderHumanGateControls(runId, msg.human_gates);
+          els.lineageSyncBadge.textContent = "SSE Live Active";
+          els.lineageSyncBadge.className = "badge badge-ok";
+        }
+      } catch (_parseErr) {
+        // Ignore non-JSON keepalive
+      }
+    };
+    es.onerror = () => {
+      es.close();
+    };
+  }
+
   async function loadEpisodeDetail(runId) {
     state.activeRunId = runId;
     renderEpisodeList();
@@ -490,6 +717,7 @@
       const detail = await apiJson(`/api/studio/episodes/${encodeURIComponent(runId)}`);
       state.activeDetail = detail;
       renderEpisodeDetail(detail);
+      attachEpisodeProgressStream(runId);
     } catch (err) {
       if (err.message !== "Unauthorized") {
         els.activeMeta.textContent = `Lỗi tải tập ${runId}: ${err.message}`;
@@ -547,7 +775,7 @@
           loadAll(false);
         }
       } catch (_parseErr) {
-        // Ignore non-JSON keepalive lines
+        // Ignore non-JSON keepalive
       }
     };
     es.onerror = () => {
@@ -574,6 +802,28 @@
     }
   }
 
+  async function pushGateToTelegram(runId, gateId, btn) {
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Đang gửi...";
+    try {
+      const res = await apiJson(`/api/studio/episodes/${encodeURIComponent(runId)}/gates/${encodeURIComponent(gateId)}/notify-telegram`, {
+        method: "POST",
+      });
+      btn.textContent = res.sent ? "Đã gửi Telegram" : "Bot chưa bật";
+      setTimeout(() => {
+        btn.textContent = prev;
+        btn.disabled = false;
+      }, 2200);
+    } catch (_err) {
+      btn.textContent = "Lỗi gửi";
+      setTimeout(() => {
+        btn.textContent = prev;
+        btn.disabled = false;
+      }, 2200);
+    }
+  }
+
   async function loadAll(selectFirst = true) {
     const auth = await apiJson("/api/studio/auth/status");
     if (!auth.authenticated) {
@@ -591,9 +841,10 @@
     renderOverview();
     renderEpisodeList();
 
+    const preferred = state.episodes.find((e) => e.run_id === "KR_EP0012_dl_midnight_summons");
     const targetRun = state.activeRunId && state.episodes.some((e) => e.run_id === state.activeRunId)
       ? state.activeRunId
-      : (selectFirst && state.episodes.length ? state.episodes[0].run_id : null);
+      : (selectFirst ? ((preferred || state.episodes[0] || {}).run_id || null) : null);
 
     if (targetRun) {
       await loadEpisodeDetail(targetRun);
@@ -703,6 +954,16 @@
   });
 
   els.selectJob.addEventListener("change", (e) => attachJobStream(e.target.value));
+
+  els.btnCloseAuth.addEventListener("click", () => {
+    els.authModal.hidden = true;
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !els.authModal.hidden) {
+      els.authModal.hidden = true;
+    }
+  });
 
   els.authForm.addEventListener("submit", async (e) => {
     e.preventDefault();

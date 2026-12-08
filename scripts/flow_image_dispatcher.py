@@ -537,6 +537,15 @@ def _dispatch_account(
         dismiss_dialogs(page)
         _configure_flow_image_settings(page, debug_dir, acc_key)
 
+        from app.services.flow_progress_tracker import update_flow_account_event
+
+        x1_ok = (debug_dir / f"settings_drawer_verified_{acc_key}.png").exists()
+        update_flow_account_event(
+            episode_dir, "s07_image_gen", acc_key, "x1_verified",
+            x1_verified=x1_ok,
+            detail=f"Mở phiên Nano Banana 2.1 ({'x1 đã xác thực' if x1_ok else 'đã cấu hình'})",
+        )
+
         consec_fails = 0
         for idx, sc in enumerate(scenes):
             sc_id = str(sc["scene_id"])
@@ -544,26 +553,52 @@ def _dispatch_account(
             if not force and out_file.exists() and out_file.stat().st_size > 20480:
                 results[sc_id] = True
                 consec_fails = 0
+                update_flow_account_event(
+                    episode_dir, "s07_image_gen", acc_key, "item_saved",
+                    scene_id=sc_id, completed_delta=1,
+                    detail=f"Đã có sẵn {out_file.name}",
+                )
                 continue
             try:
+                update_flow_account_event(
+                    episode_dir, "s07_image_gen", acc_key, "item_generating",
+                    scene_id=sc_id, detail=f"Đang sinh ảnh {sc_id}",
+                )
                 ok = _generate_single_image(page, sc, out_file, debug_dir)
                 results[sc_id] = ok
                 if ok:
                     consec_fails = 0
                     logger.info("[%s] Saved %s -> %s", acc_key, sc_id, out_file.name)
+                    update_flow_account_event(
+                        episode_dir, "s07_image_gen", acc_key, "item_saved",
+                        scene_id=sc_id, completed_delta=1,
+                        detail=f"Đã lưu {out_file.name}",
+                    )
                 else:
                     consec_fails += 1
                     logger.warning("[%s] Failed %s (consec_fails=%d)", acc_key, sc_id, consec_fails)
                     if consec_fails >= 3:
                         logger.warning("[%s] Breaking account rotation after 3 consecutive failures.", acc_key)
+                        update_flow_account_event(
+                            episode_dir, "s07_image_gen", acc_key, "consecutive_failures",
+                            scene_id=sc_id, detail="Xoay tài khoản do lỗi liên tiếp 3 ảnh",
+                        )
                         browser.close()
                         return {"_status": "CONSECUTIVE_FAILURES", "_unprocessed": scenes[idx:], **results}
             except FlowQuotaExhaustedError:
                 logger.warning("[%s] Quota exhausted; rotating account.", acc_key)
+                update_flow_account_event(
+                    episode_dir, "s07_image_gen", acc_key, "quota_exhausted",
+                    scene_id=sc_id, detail="Cạn credit -> chuyển giao tài khoản kế tiếp",
+                )
                 browser.close()
                 return {"_status": "QUOTA_EXHAUSTED", "_unprocessed": scenes[idx:], **results}
             time.sleep(2.0)
 
+        update_flow_account_event(
+            episode_dir, "s07_image_gen", acc_key, "account_done",
+            detail="Hoàn tất lượt gán trên tài khoản",
+        )
         browser.close()
     return results
 
@@ -609,6 +644,16 @@ def main() -> None:
     else:
         fleet = active_accs
 
+    from app.services.flow_progress_tracker import finish_flow_stage_progress, init_flow_stage_progress, update_flow_account_event
+
+    init_flow_stage_progress(
+        episode_dir,
+        stage="s07_image_gen",
+        engine="Nano Banana 2.1 (Google Flow)",
+        fleet_order=fleet,
+        total_items=len(scenes),
+    )
+
     completed: set[str] = set()
     pending = list(scenes)
     for acc in fleet:
@@ -620,7 +665,13 @@ def main() -> None:
         ]
         if not to_run:
             break
+        update_flow_account_event(
+            episode_dir, "s07_image_gen", acc, "account_started",
+            detail=f"Nhận {len(to_run)} ảnh cần sinh",
+        )
         res = _dispatch_account(acc, to_run, seeds_dir, episode_dir, headless=args.headless, force=args.force)
+        if res.get("_status") == "NOT_LOGGED_IN":
+            update_flow_account_event(episode_dir, "s07_image_gen", acc, "not_logged_in", detail="Chưa đăng nhập phiên Chrome")
         for sid, ok in res.items():
             if not str(sid).startswith("_") and ok:
                 completed.add(str(sid))
@@ -631,6 +682,14 @@ def main() -> None:
         for s in scenes
         if (seeds_dir / f"composite_{str(s['scene_id']).lower()}.png").exists()
     ]
+    finish_flow_stage_progress(
+        episode_dir,
+        stage="s07_image_gen",
+        status="done" if len(saved_paths) >= len(scenes) else "partial",
+        completed_count=len(saved_paths),
+        total_count=len(scenes),
+        detail=f"Hoàn tất {len(saved_paths)}/{len(scenes)} ảnh PNG -> composite_seeds/",
+    )
     if saved_paths:
         from app.services.hg3_visual_audit import PAPERCUT_HG3_THRESHOLDS, audit_hg3_stills
 

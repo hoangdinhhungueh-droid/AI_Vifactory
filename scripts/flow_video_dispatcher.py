@@ -1179,6 +1179,13 @@ def dispatch_for_account(acc_key: str, clips: list, out_dir: Path, episode_dir: 
 
         configure_flow_agent_settings(page, model_target=model_target)
 
+        from app.services.flow_progress_tracker import update_flow_account_event
+
+        update_flow_account_event(
+            episode_dir, "s08_video_gen", acc_key, "x1_verified",
+            x1_verified=True, detail=f"Khóa chế độ x1 ({model_target.upper()}) trên Flow",
+        )
+
         for i_clip, clip in enumerate(clips):
             out_file = out_dir / (clip.get("output_filename") or f"clip_{clip.get('scene_id', '').lower()}.mp4")
             if i_clip > 0:
@@ -1208,6 +1215,10 @@ def dispatch_for_account(acc_key: str, clips: list, out_dir: Path, episode_dir: 
             if not force and out_file.exists() and out_file.stat().st_size > 200000:
                 print(f"\n   ⏩ [BỎ QUA] {(clip.get('output_filename') or f"clip_{clip.get('scene_id', '').lower()}.mp4")} đã tồn tại hợp lệ ({out_file.stat().st_size:,} bytes)")
                 results[clip["scene_id"]] = True
+                update_flow_account_event(
+                    episode_dir, "s08_video_gen", acc_key, "item_saved",
+                    scene_id=clip["scene_id"], completed_delta=1, detail=f"Đã có sẵn {out_file.name}",
+                )
                 continue
             elif out_file.exists():
                 try:
@@ -1216,15 +1227,29 @@ def dispatch_for_account(acc_key: str, clips: list, out_dir: Path, episode_dir: 
                     logger.warning(f"Failed to unlink existing output file {out_file}: {_unl_err}")
 
             try:
+                update_flow_account_event(
+                    episode_dir, "s08_video_gen", acc_key, "item_generating",
+                    scene_id=clip["scene_id"], detail=f"Đang I2V clip {clip['scene_id']}",
+                )
                 success = generate_and_download_clip(page, clip, out_file, episode_dir)
                 results[clip["scene_id"]] = success
+                if success:
+                    update_flow_account_event(
+                        episode_dir, "s08_video_gen", acc_key, "item_saved",
+                        scene_id=clip["scene_id"], completed_delta=1, detail=f"Đã tải {out_file.name}",
+                    )
             except FlowQuotaExhaustedError as qe:
                 print(f"\n   🛑 [QUOTA EXHAUSTED] Tài khoản [{acc_key.upper()}] cạn credit: {qe}")
+                update_flow_account_event(
+                    episode_dir, "s08_video_gen", acc_key, "quota_exhausted",
+                    scene_id=clip["scene_id"], detail="Cạn credit Omni -> xoay vòng tài khoản",
+                )
                 remaining = clips[i_clip:]
                 browser.close()
                 return {"_status": "QUOTA_EXHAUSTED", "_unprocessed": remaining, "_exhausted_acc": acc_key, **results}
             time.sleep(3)
 
+        update_flow_account_event(episode_dir, "s08_video_gen", acc_key, "account_done", detail="Xong lượt clip")
         browser.close()
 
     return results
@@ -1325,6 +1350,16 @@ def main():
     print(f"   Thứ tự xoay vòng: {' -> '.join(fleet_order)}")
     print("=" * 70)
 
+    from app.services.flow_progress_tracker import finish_flow_stage_progress, init_flow_stage_progress, update_flow_account_event
+
+    init_flow_stage_progress(
+        episode_dir,
+        stage="s08_video_gen",
+        engine=f"{'Omni 1.2 Flash' if args.model == 'omni' else 'Veo 3.1'} (Google Flow I2V)",
+        fleet_order=fleet_order,
+        total_items=total_requested,
+    )
+
     while pending_queue and acc_idx < len(fleet_order):
         current_acc = fleet_order[acc_idx]
 
@@ -1345,6 +1380,11 @@ def main():
             print(f"\n🎉 Toàn bộ {total_requested} clips đã hoàn tất thành công trên đĩa!")
             break
 
+        update_flow_account_event(
+            episode_dir, "s08_video_gen", current_acc, "account_started",
+            completed_items=len(completed_clips),
+            detail=f"Nhận {len(clips_to_process)} clip còn lại",
+        )
         print(f"\n▶️ [TÀI KHOẢN HIỆN TẠI]: {current_acc.upper()} đang nhận {len(clips_to_process)} clips...")
         res = dispatch_for_account(
             current_acc,
@@ -1378,6 +1418,10 @@ def main():
                 break
         elif status in ("NOT_LOGGED_IN", "NO_PROJECT_BTN", "CANVAS_TIMEOUT", "DISABLED_ACCOUNT"):
             offline_accs.add(current_acc)
+            update_flow_account_event(
+                episode_dir, "s08_video_gen", current_acc, "offline",
+                detail=f"Lỗi phiên ({status}) -> xoay vòng",
+            )
             acc_idx += 1
             if acc_idx < len(fleet_order):
                 next_acc = fleet_order[acc_idx]
@@ -1394,6 +1438,15 @@ def main():
                     print(f"🔄 Còn {len(pending_queue)} clips chưa xong. Tiếp tục chuyển sang tài khoản kế tiếp [{fleet_order[acc_idx].upper()}]...")
             else:
                 break
+
+    finish_flow_stage_progress(
+        episode_dir,
+        stage="s08_video_gen",
+        status="done" if not pending_queue else "partial",
+        completed_count=len(completed_clips),
+        total_count=total_requested,
+        detail=f"Hoàn tất {len(completed_clips)}/{total_requested} clip I2V -> video_clips/",
+    )
 
     print("\n" + "=" * 70)
     print(f"📊 KẾT QUẢ ĐIỀU PHỐI HẠM ĐỘI: {len(completed_clips)}/{total_requested} clips thành công!")

@@ -172,14 +172,19 @@ async def _handle_callback(cq: dict):
                     for b in row:
                         row_items.append((b.get("text", ""), b.get("callback_data", "")))
                     new_rows.append(row_items)
+    elif act in ("hg_ok", "hg_no"):
+        parts = (arg or "").split(":", 1)
+        g_id = parts[0].upper() if parts else "HG"
+        label = f"✅ Đã duyệt {g_id} (Sync Studio)" if act == "hg_ok" else f"❌ Đã từ chối {g_id}"
+        new_rows = [[(label, "done")]]
     else:
         new_rows = []
 
     # Final UI update with result
     try:
         await tb.edit_message_text(chat_id, message_id, base + "\n— " + reply, rows=new_rows)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as _edit_err:  # noqa: BLE001
+        logger.debug(f"[tg-poll] edit final state notice: {_edit_err}")
 
 
 async def _loop():

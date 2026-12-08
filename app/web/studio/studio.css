@@ -257,6 +257,11 @@ body {
   color: var(--fail-ink);
 }
 
+.status-pill-neutral {
+  background-color: var(--neutral-bg);
+  color: var(--text-secondary);
+}
+
 .dot {
   width: 8px;
   height: 8px;
@@ -265,6 +270,14 @@ body {
 
 .dot-ok {
   background-color: var(--ok-ink);
+}
+
+.dot-neutral {
+  background-color: var(--text-muted);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Main Grid Shell */
@@ -1023,7 +1036,184 @@ body {
   color: var(--text-secondary);
 }
 
+/* Topology, HG Sync, Playwright Rotation & Asset Lineage */
+.topology-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.topo-node {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.topo-heading {
+  font-family: var(--font-display);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.topo-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.hg-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.hg-sync-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hg-sync-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hg-sync-meta {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.rotation-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rot-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rot-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--bg-input);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.rot-progress-fill {
+  height: 100%;
+  background-color: var(--ok-ink);
+}
+
+.rot-acc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.rot-acc-cell {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.rot-events-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: #090b0e;
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.lineage-chain {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lineage-row {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1fr) 210px;
+  gap: 14px;
+  align-items: start;
+}
+
+.lineage-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lineage-col-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.asset-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.asset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 12px;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.asset-chip-missing {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
 @media (max-width: 1080px) {
+  .topology-grid,
+  .hg-cards-grid,
+  .lineage-row {
+    grid-template-columns: 1fr;
+  }
   .workspace-grid {
     grid-template-columns: 1fr;
   }

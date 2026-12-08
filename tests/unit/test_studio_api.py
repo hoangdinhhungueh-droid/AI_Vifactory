@@ -162,6 +162,14 @@ def test_studio_ui_and_real_episode_endpoints(tmp_path: Path) -> None:
         )
         assert r_gate.status_code == 200
         assert (tmp_path / "KR_EP9001_studio_probe" / "studio_gates.json").is_file()
+
+        r_lin = client.get("/api/studio/episodes/KR_EP9001_studio_probe/lineage")
+        assert r_lin.status_code == 200
+        lin = r_lin.json()
+        assert len(lin["lineage"]) >= 10
+        s07_node = next(n for n in lin["lineage"] if n["stage"] == "s07_image_gen")
+        assert s07_node["outputs"][0]["count"] == 1
+        assert lin["human_gates"][2]["source"] == "web_studio"
     finally:
         if prev_dir is None:
             os.environ.pop("VF_EPISODES_DIR", None)
@@ -171,3 +179,58 @@ def test_studio_ui_and_real_episode_endpoints(tmp_path: Path) -> None:
             os.environ.pop("VF_API_TOKEN", None)
         else:
             os.environ["VF_API_TOKEN"] = prev_tok
+
+
+def test_telegram_hg_sync_and_flow_rotation_tracker(tmp_path: Path) -> None:
+    """Verifies Telegram hg_ok/hg_no callback syncs to studio_gates.json & Playwright rotation logs cleanly."""
+    from app.services.flow_progress_tracker import (
+        finish_flow_stage_progress,
+        init_flow_stage_progress,
+        read_or_reconcile_flow_progress,
+        update_flow_account_event,
+    )
+    from app.services.human_gate_sync import load_gate_state
+    from app.services.telegram_actions import dispatch
+
+    ep_dir = _seed_real_episode_dir(tmp_path, run_id="KR_EP9002_sync_probe")
+    prev_dir = os.environ.get("VF_EPISODES_DIR")
+    os.environ["VF_EPISODES_DIR"] = str(tmp_path)
+    try:
+        reply, is_err = dispatch("hg_ok", "HG2:KR_EP9002_sync_probe")
+        assert is_err is False
+        assert "HG2" in reply
+        state = load_gate_state(ep_dir)
+        assert state["gates"]["HG2"]["action"] == "approve"
+        assert state["gates"]["HG2"]["source"] == "telegram"
+
+        init_flow_stage_progress(
+            ep_dir,
+            stage="s08_video_gen",
+            engine="Omni 1.2 Flash",
+            fleet_order=["acc_08", "acc_04"],
+            total_items=3,
+        )
+        update_flow_account_event(
+            ep_dir, "s08_video_gen", "acc_08", "item_saved",
+            scene_id="SCENE_01", x1_verified=True, completed_delta=1, detail="Saved clip_scene_01.mp4",
+        )
+        update_flow_account_event(
+            ep_dir, "s08_video_gen", "acc_08", "quota_exhausted",
+            scene_id="SCENE_02", detail="Rotating to acc_04",
+        )
+        update_flow_account_event(
+            ep_dir, "s08_video_gen", "acc_04", "item_saved",
+            scene_id="SCENE_02", x1_verified=True, completed_delta=1, detail="Saved clip_scene_02.mp4",
+        )
+        finish_flow_stage_progress(ep_dir, stage="s08_video_gen", status="done", completed_count=3, total_count=3)
+
+        fp = read_or_reconcile_flow_progress(ep_dir)["stages"]["s08_video_gen"]
+        assert fp["status"] == "done"
+        assert fp["accounts"]["acc_08"]["status"] == "quota_exhausted"
+        assert fp["accounts"]["acc_04"]["completed_count"] == 1
+        assert fp["accounts"]["acc_04"]["x1_verified"] is True
+    finally:
+        if prev_dir is None:
+            os.environ.pop("VF_EPISODES_DIR", None)
+        else:
+            os.environ["VF_EPISODES_DIR"] = prev_dir

@@ -83,13 +83,11 @@ def _resolve_episodes_root() -> Path:
     env_dir = os.getenv("VF_EPISODES_DIR", "").strip()
     if env_dir:
         return Path(env_dir).resolve()
-    local_eps = REPO_ROOT / "episodes"
-    if local_eps.exists() or os.name == "nt":
-        return local_eps.resolve()
-    vps_eps = Path("/var/vf/episodes")
-    if vps_eps.exists():
-        return vps_eps.resolve()
-    return local_eps.resolve()
+    if os.name != "nt":
+        vps_eps = Path("/var/vf/episodes")
+        if vps_eps.exists():
+            return vps_eps.resolve()
+    return (REPO_ROOT / "episodes").resolve()
 
 
 def _resolve_api_token() -> str:
@@ -317,10 +315,200 @@ def _evaluate_human_gates(ep_dir: Path, stage_statuses: Dict[str, str], gates_do
             "required_stage": req_stage,
             "next_stage": next_stage,
             "status": status,
+            "source": dec.get("source") or ("pipeline_resume" if next_started else None),
+            "actor": dec.get("actor"),
             "updated_at": dec.get("updated_at"),
             "note": dec.get("note"),
         })
     return out
+
+
+def _file_ref(run_id: str, ep_dir: Path, rel_path: str, label: str) -> Dict[str, Any]:
+    fp = ep_dir / rel_path
+    exists = fp.is_file()
+    return {
+        "label": label,
+        "rel_path": rel_path,
+        "exists": exists,
+        "size_bytes": fp.stat().st_size if exists else 0,
+        "url": _media_url(run_id, ep_dir, fp) if exists else None,
+    }
+
+
+def _glob_summary(run_id: str, ep_dir: Path, rel_dir: str, pattern: str, label: str) -> Dict[str, Any]:
+    d = ep_dir / rel_dir
+    files = sorted(p for p in d.glob(pattern) if p.is_file()) if d.is_dir() else []
+    total_bytes = sum(p.stat().st_size for p in files)
+    first_url = _media_url(run_id, ep_dir, files[0]) if files else None
+    return {
+        "label": label,
+        "rel_path": f"{rel_dir}/{pattern}",
+        "exists": len(files) > 0,
+        "count": len(files),
+        "size_bytes": total_bytes,
+        "url": first_url,
+    }
+
+
+def _build_asset_lineage(
+    run_id: str,
+    ep_dir: Path,
+    preset_name: str,
+    stages_list: List[Dict[str, Any]],
+    human_gates: List[Dict[str, Any]],
+    flow_progress: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """Constructs authentic stage-by-stage Inputs -> Runner -> Stored Outputs -> Handoff chain."""
+    stage_by_id = {s["stage"]: s for s in stages_list}
+    gate_after_stage = {g["required_stage"]: g for g in human_gates}
+    fp_stages = (flow_progress or {}).get("stages") or {}
+
+    if preset_name == "papercut_stopmotion":
+        order = [
+            StageID.S1_IDEATION.value,
+            StageID.S2_RESEARCH.value,
+            StageID.S3_SCRIPT.value,
+            StageID.S4_CRITIC_SCRIPT.value,
+            StageID.S9_VOICE_TTS.value,
+            StageID.S5_DIRECTOR_PLAN.value,
+            StageID.S7_IMAGE_GEN.value,
+            StageID.S8_VIDEO_GEN.value,
+            StageID.S10_RENDER.value,
+            StageID.S11_QC.value,
+        ]
+    else:
+        order = [st.value for st in StageID]
+
+    specs: Dict[str, Dict[str, Any]] = {
+        StageID.S1_IDEATION.value: {
+            "runner": "VPS Cloud · GPT-6-Astra",
+            "storage_dir": "s01_ideation/",
+            "inputs": lambda: [{"label": "Keyword / Trends RSS", "rel_path": "CLI --topic / Trends", "exists": True, "size_bytes": 0, "url": None}],
+            "outputs": lambda: [_file_ref(run_id, ep_dir, "s01_ideation/artifact.json", "Candidate JSON")],
+            "handoff": "Chờ duyệt HG1 → S02 Research",
+        },
+        StageID.S2_RESEARCH.value: {
+            "runner": "VPS Cloud · Search & Ledger",
+            "storage_dir": "s02_research/",
+            "inputs": lambda: [_file_ref(run_id, ep_dir, "s01_ideation/artifact.json", "S01 Candidate")],
+            "outputs": lambda: [_file_ref(run_id, ep_dir, "s02_research/artifact.json", "Evidence Ledger")],
+            "handoff": "Nạp Evidence Ledger → S03 Script",
+        },
+        StageID.S3_SCRIPT.value: {
+            "runner": "VPS Cloud · Claude Opus 5.5",
+            "storage_dir": "s03_script/",
+            "inputs": lambda: [_file_ref(run_id, ep_dir, "s02_research/artifact.json", "S02 Evidence")],
+            "outputs": lambda: [_file_ref(run_id, ep_dir, "s03_script/artifact.json", "5-Beat Script")],
+            "handoff": "Nạp Script → S04 Critic Script",
+        },
+        StageID.S4_CRITIC_SCRIPT.value: {
+            "runner": "VPS Cloud · Astra Critic",
+            "storage_dir": "s04_critic_script/",
+            "inputs": lambda: [_file_ref(run_id, ep_dir, "s03_script/artifact.json", "S03 Script")],
+            "outputs": lambda: [_file_ref(run_id, ep_dir, "s04_critic_script/artifact.json", "Critic PASS")],
+            "handoff": "Chờ duyệt HG2 → S09 Voice & Subkara",
+        },
+        StageID.S9_VOICE_TTS.value: {
+            "runner": "VPS / Local · Edge-TTS + Whisper",
+            "storage_dir": "audio/",
+            "inputs": lambda: [_file_ref(run_id, ep_dir, "s03_script/artifact.json", "Verified Script")],
+            "outputs": lambda: [
+                _file_ref(run_id, ep_dir, "audio/voice_narration.mp3", "Voice MP3"),
+                _file_ref(run_id, ep_dir, "audio/subtitles.ass", "Subkara ASS"),
+                _file_ref(run_id, ep_dir, "audio/transcript_segments.json", "Word Timestamps"),
+            ],
+            "handoff": "Khóa nhịp 0ms drift → S05 Director Plan",
+        },
+        StageID.S5_DIRECTOR_PLAN.value: {
+            "runner": "VPS / Local · Opus 5.5 Director",
+            "storage_dir": "papercut_plan.json",
+            "inputs": lambda: [
+                _file_ref(run_id, ep_dir, "audio/transcript_segments.json", "ASR Segments"),
+                _file_ref(run_id, ep_dir, "s02_research/artifact.json", "S02 Facts"),
+            ],
+            "outputs": lambda: [
+                _file_ref(run_id, ep_dir, "papercut_plan.json", "Papercut Plan"),
+                _file_ref(run_id, ep_dir, "bulk_image_prompts.txt", "Image Prompts"),
+                _file_ref(run_id, ep_dir, "flow_video_manifest.json", "Omni Manifest"),
+            ],
+            "handoff": "Cấp Prompt & Slots → S07 Images",
+        },
+        StageID.S6_CRITIC_VISUAL.value: {
+            "runner": "VPS Cloud · Visual Critic",
+            "storage_dir": "s06_critic_visual/",
+            "inputs": lambda: [_file_ref(run_id, ep_dir, "papercut_plan.json", "Director Plan")],
+            "outputs": lambda: [_file_ref(run_id, ep_dir, "s06_critic_visual/artifact.json", "Visual PASS")],
+            "handoff": "Xác nhận mỹ thuật → S07 Images",
+        },
+        StageID.S7_IMAGE_GEN.value: {
+            "runner": "Local Playwright · 5 Acc (Nano Banana 2.1 · x1)",
+            "storage_dir": "composite_seeds/",
+            "inputs": lambda: [
+                _file_ref(run_id, ep_dir, "papercut_plan.json", "Scene Prompts"),
+                _file_ref(run_id, ep_dir, "bulk_image_prompts.txt", "Bulk Prompts"),
+            ],
+            "outputs": lambda: [
+                _glob_summary(run_id, ep_dir, "composite_seeds", "composite_scene_*.png", "Composite Seeds PNG"),
+                _file_ref(run_id, ep_dir, "master_sheets/master_sheet_scenes.png", "Master Scene Sheet"),
+            ],
+            "handoff": "Chờ duyệt HG3 → S08 Omni Video",
+        },
+        StageID.S8_VIDEO_GEN.value: {
+            "runner": "Local Playwright · 5 Acc (Omni 1.2 Flash · x1)",
+            "storage_dir": "video_clips/",
+            "inputs": lambda: [
+                _glob_summary(run_id, ep_dir, "composite_seeds", "composite_scene_*.png", "Seed PNGs"),
+                _file_ref(run_id, ep_dir, "flow_video_manifest.json", "Omni Manifest"),
+            ],
+            "outputs": lambda: [
+                _glob_summary(run_id, ep_dir, "video_clips", "clip_scene_*.mp4", "I2V Video Clips MP4"),
+            ],
+            "handoff": "Ghép chuỗi + Subkara + Stereo → S10 Render",
+        },
+        StageID.S10_RENDER.value: {
+            "runner": "VPS / Local · FFmpeg Assembler (Stereo AAC)",
+            "storage_dir": "10_render/",
+            "inputs": lambda: [
+                _glob_summary(run_id, ep_dir, "video_clips", "clip_scene_*.mp4", "I2V Clips"),
+                _file_ref(run_id, ep_dir, "audio/voice_narration.mp3", "Voice MP3"),
+                _file_ref(run_id, ep_dir, "audio/subtitles.ass", "Subkara ASS"),
+            ],
+            "outputs": lambda: [
+                _file_ref(run_id, ep_dir, "10_render/final.mp4", "Master Final MP4"),
+                _file_ref(run_id, ep_dir, "10_render/chapters.txt", "YouTube Chapters"),
+            ],
+            "handoff": "Kiểm định kỹ thuật & âm lượng → S11 QC",
+        },
+        StageID.S11_QC.value: {
+            "runner": "VPS / Local · Optical & EBU R128 QC",
+            "storage_dir": "s11_qc/",
+            "inputs": lambda: [_file_ref(run_id, ep_dir, "10_render/final.mp4", "Final MP4")],
+            "outputs": lambda: [_file_ref(run_id, ep_dir, "s11_qc/artifact.json", "QC Verdict Report")],
+            "handoff": "Sẵn sàng Upload YouTube (HG5)",
+        },
+    }
+
+    chain: List[Dict[str, Any]] = []
+    for st_id in order:
+        st_meta = stage_by_id.get(st_id) or {"stage": st_id, "label": _STAGE_DISPLAY_NAMES.get(st_id, st_id), "status": "pending"}
+        spec = specs.get(st_id)
+        if spec is None:
+            continue
+        fp = fp_stages.get(st_id)
+        chain.append({
+            "stage": st_id,
+            "label": st_meta.get("label"),
+            "status": st_meta.get("status", "pending"),
+            "latency_sec": st_meta.get("latency_sec"),
+            "runner": spec["runner"],
+            "storage_dir": spec["storage_dir"],
+            "inputs": spec["inputs"](),
+            "outputs": spec["outputs"](),
+            "handoff": spec["handoff"],
+            "gate_after": gate_after_stage.get(st_id),
+            "flow_rotation": fp,
+        })
+    return chain
 
 
 class CreateRunRequest(BaseModel):
@@ -670,10 +858,30 @@ def studio_episode_detail(run_id: str) -> Dict[str, Any]:
     s10_art = _safe_read_json(ep_dir / StageID.S10_RENDER.value / "artifact.json") or {}
     s10_payload = s10_art.get("payload") or {}
 
+    from app.services.flow_progress_tracker import read_or_reconcile_flow_progress
+    from app.services import telegram_buttons as _tb
+    from app.services import telegram_poller as _tp
+
+    flow_progress = read_or_reconcile_flow_progress(ep_dir)
+    lineage = _build_asset_lineage(
+        run_id=run_id,
+        ep_dir=ep_dir,
+        preset_name=str(summary.get("preset") or "papercut_stopmotion"),
+        stages_list=stages_list,
+        human_gates=human_gates,
+        flow_progress=flow_progress,
+    )
+
     return {
         "summary": summary,
         "stages": stages_list,
         "human_gates": human_gates,
+        "telegram_sync": {
+            "enabled": _tb.is_enabled(),
+            "poller_active": _tp.is_poller_enabled(),
+        },
+        "flow_progress": flow_progress,
+        "lineage": lineage,
         "script": script_data,
         "scenes": scenes_out,
         "subtitles": {
@@ -830,11 +1038,60 @@ def studio_stop_job(job_id: str) -> Dict[str, Any]:
     return {"job_id": job_id, "status": job["status"], "exit_code": job["exit_code"]}
 
 
+@router.get("/api/studio/episodes/{run_id}/lineage", dependencies=[Depends(_verify_studio_auth)])
+def studio_episode_lineage(run_id: str) -> Dict[str, Any]:
+    detail = studio_episode_detail(run_id)
+    return {
+        "run_id": run_id,
+        "summary": detail["summary"],
+        "human_gates": detail["human_gates"],
+        "telegram_sync": detail["telegram_sync"],
+        "flow_progress": detail["flow_progress"],
+        "lineage": detail["lineage"],
+    }
+
+
+@router.get("/api/studio/episodes/{run_id}/progress/stream", dependencies=[Depends(_verify_studio_auth)])
+async def studio_episode_progress_stream(run_id: str) -> StreamingResponse:
+    if not _SAFE_RUN_ID_RE.match(run_id):
+        raise HTTPException(status_code=400, detail="Invalid run_id")
+    ep_root = _resolve_episodes_root()
+    ep_dir = (ep_root / run_id).resolve()
+    if not ep_dir.is_relative_to(ep_root) or not ep_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Episode not found")
+
+    async def _gen():
+        from app.services.flow_progress_tracker import read_or_reconcile_flow_progress
+
+        last_sig = ""
+        for _ in range(180):
+            watch_files = [
+                ep_dir / "flow_progress.json",
+                ep_dir / "run_manifest.json",
+                ep_dir / "studio_gates.json",
+            ]
+            sig = "|".join(str(p.stat().st_mtime_ns) if p.exists() else "0" for p in watch_files)
+            if sig != last_sig:
+                last_sig = sig
+                fp = read_or_reconcile_flow_progress(ep_dir)
+                manifest = _safe_read_json(ep_dir / "run_manifest.json") or {}
+                gates_doc = _safe_read_json(ep_dir / "studio_gates.json") or {}
+                statuses = {st.value: str((manifest.get("stages") or {}).get(st.value, {}).get("status") or "pending") for st in StageID}
+                hgs = _evaluate_human_gates(ep_dir, statuses, gates_doc)
+                payload = json.dumps({"type": "progress", "flow_progress": fp, "human_gates": hgs, "stages": statuses}, ensure_ascii=False)
+                yield f"data: {payload}\n\n"
+            await asyncio.sleep(1.5)
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
 @router.post("/api/studio/episodes/{run_id}/gates/{gate_id}", dependencies=[Depends(_verify_studio_auth)])
 def studio_decide_gate(run_id: str, gate_id: str, body: GateDecisionRequest) -> Dict[str, Any]:
+    from app.services.human_gate_sync import notify_telegram_gate_decision, record_gate_decision
+
     gate_key = gate_id.strip().upper()
-    if gate_key not in ("HG1", "HG2", "HG3"):
-        raise HTTPException(status_code=400, detail="gate_id must be HG1, HG2, or HG3")
+    if gate_key not in ("HG1", "HG2", "HG3", "HG5"):
+        raise HTTPException(status_code=400, detail="gate_id must be HG1, HG2, HG3, or HG5")
     if not _SAFE_RUN_ID_RE.match(run_id):
         raise HTTPException(status_code=400, detail="Invalid run_id")
 
@@ -843,14 +1100,21 @@ def studio_decide_gate(run_id: str, gate_id: str, body: GateDecisionRequest) -> 
     if not ep_dir.is_relative_to(ep_root) or not ep_dir.is_dir():
         raise HTTPException(status_code=404, detail="Episode not found")
 
-    gates_path = ep_dir / "studio_gates.json"
-    gates_doc = _safe_read_json(gates_path) or {"run_id": run_id, "gates": {}}
-    gates_doc.setdefault("gates", {})[gate_key] = {
-        "action": body.action,
-        "note": body.note.strip(),
-        "updated_at": datetime.datetime.now().isoformat(),
-    }
-    gates_path.write_text(json.dumps(gates_doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    record_gate_decision(
+        ep_dir=ep_dir,
+        gate_id=gate_key,
+        action=body.action,
+        source="web_studio",
+        actor="Web Studio Operator",
+        note=body.note.strip(),
+    )
+    tg_msg_id = notify_telegram_gate_decision(
+        run_id=run_id,
+        gate_id=gate_key,
+        action=body.action,
+        source="web_studio",
+        note=body.note.strip(),
+    )
 
     resumed_job: Optional[Dict[str, Any]] = None
     if body.action == "approve" and body.resume:
@@ -881,4 +1145,22 @@ def studio_decide_gate(run_id: str, gate_id: str, body: GateDecisionRequest) -> 
         ]
         resumed_job = _launch_pipeline_job(cmd=cmd, run_id=run_id, label=f"Resume {gate_key} -> next", ep_root=ep_root)
 
-    return {"run_id": run_id, "gate_id": gate_key, "action": body.action, "job": resumed_job}
+    return {"run_id": run_id, "gate_id": gate_key, "action": body.action, "telegram_synced": bool(tg_msg_id), "job": resumed_job}
+
+
+@router.post("/api/studio/episodes/{run_id}/gates/{gate_id}/notify-telegram", dependencies=[Depends(_verify_studio_auth)])
+def studio_push_gate_telegram(run_id: str, gate_id: str) -> Dict[str, Any]:
+    from app.services.human_gate_sync import send_gate_card_to_telegram
+
+    gate_key = gate_id.strip().upper()
+    if gate_key not in ("HG1", "HG2", "HG3", "HG5"):
+        raise HTTPException(status_code=400, detail="gate_id must be HG1, HG2, HG3, or HG5")
+    if not _SAFE_RUN_ID_RE.match(run_id):
+        raise HTTPException(status_code=400, detail="Invalid run_id")
+    ep_root = _resolve_episodes_root()
+    ep_dir = (ep_root / run_id).resolve()
+    if not ep_dir.is_relative_to(ep_root) or not ep_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Episode not found")
+
+    msg_id = send_gate_card_to_telegram(ep_dir=ep_dir, run_id=run_id, gate_id=gate_key)
+    return {"run_id": run_id, "gate_id": gate_key, "sent": bool(msg_id), "telegram_message_id": msg_id}

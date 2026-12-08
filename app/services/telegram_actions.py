@@ -330,11 +330,10 @@ def dispatch(action, arg):
     if a == "imgdone":
         # HG2 acknowledged: images exist in Notion, release the HG1 lock so the
         # B4->B10 leg can be launched (or the market re-run) without a manual rm.
-        import os
         try:
             os.unlink(os.path.join(VF_LOCK_DIR, "%s.lock" % arg))
         except FileNotFoundError:
-            pass
+            _log.debug("[dispatch] imgdone unlock %s: lock already absent", arg)
         except Exception as e:
             _log.warning("[dispatch] imgdone unlock %s: %s", arg, e)
         return f"✅ Đã ghi nhận ảnh xong cho [{arg}]. Chạy B4→B10 để render.", False
@@ -346,8 +345,8 @@ def dispatch(action, arg):
             try:
                 from app.services import publish_ledger
                 publish_ledger.mark_public(arg)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as _pub_err:  # noqa: BLE001
+                _log.debug("[dispatch] publish_ledger.mark_public notice: %s", _pub_err)
         return ("🚀 Đã công khai video trên YouTube." if ok
                 else "⚠️ Lỗi công khai: " + err), (not ok)
     if a == "kp":
@@ -380,8 +379,8 @@ def dispatch(action, arg):
                 ok_count += 1
                 try:
                     publish_ledger.mark_public(vid)
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as _pub_err:  # noqa: BLE001
+                    _log.debug("[dispatch] publish_ledger.mark_public notice: %s", _pub_err)
             else:
                 fails.append("%s: %s" % (vid, err))
         total = len(pending)
@@ -408,6 +407,30 @@ def dispatch(action, arg):
         if not fails:
             return f"✅ Đã {verb} tất cả {len(tasks)} kênh (EN/JP/KR).", False
         return f"⚠️ Đã {verb} {len(tasks) - len(fails)}/{len(tasks)} kênh. Lỗi: " + "; ".join(fails[:3]), True
+    if a in ("hg_ok", "hg_no"):
+        from pathlib import Path
+        from app.services.human_gate_sync import record_gate_decision
+
+        parts = arg.split(":", 1)
+        if len(parts) != 2 or parts[0].upper() not in ("HG1", "HG2", "HG3", "HG5") or not parts[1].strip():
+            return "⚠️ Callback Human Gate không hợp lệ.", True
+        gate_id = parts[0].upper()
+        run_id = parts[1].strip()
+        repo_root = Path(__file__).resolve().parent.parent.parent
+        candidates = [
+            Path(os.getenv("VF_EPISODES_DIR", "")) / run_id if os.getenv("VF_EPISODES_DIR") else None,
+            Path(_EPISODES_ROOT) / run_id,
+            repo_root / "episodes" / run_id,
+        ]
+        ep_dir = next((p for p in candidates if p is not None and p.is_dir()), None)
+        if ep_dir is None:
+            return f"⚠️ Không tìm thấy thư mục tập '{run_id}' trên đĩa.", True
+
+        act_word = "approve" if a == "hg_ok" else "reject"
+        record_gate_decision(ep_dir=ep_dir, gate_id=gate_id, action=act_word, source="telegram", actor="Telegram Inline")
+        if a == "hg_ok":
+            return f"✅ Đã duyệt {gate_id} cho [{run_id}] (đã đồng bộ lên Web Studio).", False
+        return f"❌ Đã từ chối {gate_id} cho [{run_id}] (đã đồng bộ lên Web Studio).", False
     if a == "done":
         return "✨ Mục này đã được xử lý xong từ trước.", False
     return "❓ Hành động không xác định: " + a, True

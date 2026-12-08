@@ -173,7 +173,7 @@ async def send_with_buttons(text: str, buttons: Optional[list] = None, parse_mod
         logger.error(f"[tg-btn] Exception sending button message: {mask_exception_text(str(e))}")
         return None
 
-def send_telegram_broadcast(text: str, parse_mode: str = "HTML") -> Optional[int]:
+def send_telegram_broadcast(text: str, parse_mode: str = "HTML", buttons: Optional[list] = None) -> Optional[int]:
     """Synchronous, thread-safe Telegram message dispatcher with auto-secrets loading.
     Can be called safely from any synchronous or asynchronous context.
     Returns message_id if successful, None otherwise.
@@ -196,9 +196,14 @@ def send_telegram_broadcast(text: str, parse_mode: str = "HTML") -> Optional[int
     if loop and loop.is_running():
         import concurrent.futures
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(asyncio.run, send_with_buttons(text, buttons=None, parse_mode=parse_mode)).result()
+            return pool.submit(asyncio.run, send_with_buttons(text, buttons=buttons, parse_mode=parse_mode)).result()
     else:
-        return asyncio.run(send_with_buttons(text, buttons=None, parse_mode=parse_mode))
+        return asyncio.run(send_with_buttons(text, buttons=buttons, parse_mode=parse_mode))
+
+
+def send_telegram_with_buttons(text: str, buttons: Optional[list] = None, parse_mode: str = "HTML") -> Optional[int]:
+    """Synchronous helper sending a Telegram message paired with an inline keyboard."""
+    return send_telegram_broadcast(text=text, parse_mode=parse_mode, buttons=buttons)
 
 async def answer_callback(callback_query_id: str, text: str = "", show_alert: bool = False) -> bool:
     """Answer a callback query to remove loading spinner.
@@ -649,7 +654,14 @@ def send_hg1_candidate_selected(
         f"<pre>{html.escape(cmd)}</pre>",
     ]
     text = "\n".join(lines)
-    return send_telegram_broadcast(text)
+    buttons = [
+        [
+            ("✅ Duyệt HG1 & Chạy Tiếp", f"hg_ok:HG1:{task_id}"),
+            ("❌ Từ Chối HG1", f"hg_no:HG1:{task_id}"),
+        ],
+        [("🌐 Mở Web Studio", None, "https://studio.vifactory.com/studio")],
+    ]
+    return send_telegram_broadcast(text, buttons=buttons)
 
 
 def send_hg2_story_audited(
@@ -694,7 +706,14 @@ def send_hg2_story_audited(
             "• Chạy skill <code>/vf-image-gen</code> trong Antigravity hoặc lưu ảnh vào <code>composite_seeds/</code>.",
         ])
     text = "\n".join(lines)
-    return send_telegram_broadcast(text)
+    buttons = [
+        [
+            ("✅ Duyệt HG2 & Sinh Voice/Ảnh", f"hg_ok:HG2:{task_id}"),
+            ("❌ Từ Chối HG2", f"hg_no:HG2:{task_id}"),
+        ],
+        [("🌐 Mở Web Studio", None, "https://studio.vifactory.com/studio")],
+    ]
+    return send_telegram_broadcast(text, buttons=buttons)
 
 
 def send_hg3_prompts_ready(
@@ -738,7 +757,14 @@ def send_hg3_prompts_ready(
         "• Chạy skill <code>/vf-image-gen</code> trong Antigravity hoặc dùng Gemini Imagen UI để sinh ảnh chuẩn Graphic Novel 2560x1440.",
     ]
     text = "\n".join(lines)
-    return send_telegram_broadcast(text)
+    buttons = [
+        [
+            ("✅ Duyệt HG3 & Chạy Tiếp", f"hg_ok:HG3:{task_id}"),
+            ("❌ Từ Chối HG3", f"hg_no:HG3:{task_id}"),
+        ],
+        [("🌐 Mở Web Studio", None, "https://studio.vifactory.com/studio")],
+    ]
+    return send_telegram_broadcast(text, buttons=buttons)
 
 
 def send_hg3_images_verified(
@@ -775,7 +801,14 @@ def send_hg3_images_verified(
         f"<pre>{html.escape(cmd)}</pre>",
     ])
     text = "\n".join(lines)
-    return send_telegram_broadcast(text)
+    buttons = [
+        [
+            ("✅ Duyệt HG3 & Render Video", f"hg_ok:HG3:{task_id}"),
+            ("❌ Từ Chối HG3", f"hg_no:HG3:{task_id}"),
+        ],
+        [("🌐 Mở Web Studio", None, "https://studio.vifactory.com/studio")],
+    ]
+    return send_telegram_broadcast(text, buttons=buttons)
 
 
 def send_hg4_pilot_ready(
@@ -813,7 +846,14 @@ def send_hg4_pilot_ready(
         f"<pre>{html.escape(cmd)}</pre>",
     ]
     text = "\n".join(lines)
-    return send_telegram_broadcast(text)
+    buttons = [
+        [
+            ("✅ Duyệt Pilot & Render Full", f"hg_ok:HG3:{task_id}"),
+            ("❌ Từ Chối Pilot", f"hg_no:HG3:{task_id}"),
+        ],
+        [("🌐 Mở Web Studio", None, "https://studio.vifactory.com/studio")],
+    ]
+    return send_telegram_broadcast(text, buttons=buttons)
 
 
 def send_hg5_youtube_published(
@@ -851,4 +891,10 @@ def send_hg5_youtube_published(
         "3. Chuyển trạng thái từ <b>Unlisted</b> sang <b>Public</b> để phát hành chính thức!",
     ]
     text = "\n".join(lines)
-    return send_telegram_broadcast(text)
+    buttons = [
+        [
+            ("✅ Xác Nhận Hoàn Tất HG5", f"hg_ok:HG5:{task_id}"),
+        ],
+        [("🌐 Mở Web Studio", None, "https://studio.vifactory.com/studio")],
+    ]
+    return send_telegram_broadcast(text, buttons=buttons)
