@@ -139,8 +139,8 @@ def send_gate_card_to_telegram(
             title = str(s3_p.get("title") or title)
             if s3_p.get("total_words"):
                 stats_line = f"{s3_p['total_words']} units · {s3_p.get('est_duration_s', '--')}s"
-        except (OSError, json.JSONDecodeError):
-            pass
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.debug("[human_gate_sync] Ignoring unreadable s03 artifact %s: %s", s3_file, exc)
 
     if pc_file.is_file():
         try:
@@ -150,8 +150,8 @@ def send_gate_card_to_telegram(
             dur_s = pc.get("duration")
             if scenes_n:
                 stats_line = f"{scenes_n} phân cảnh · {dur_s or '--'}s"
-        except (OSError, json.JSONDecodeError):
-            pass
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.debug("[human_gate_sync] Ignoring unreadable papercut_plan %s: %s", pc_file, exc)
 
     seeds_dir = ep_path / "composite_seeds"
     png_count = len(list(seeds_dir.glob("composite_*.png"))) if seeds_dir.is_dir() else 0

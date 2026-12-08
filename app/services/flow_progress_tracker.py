@@ -3,7 +3,7 @@
 """app/services/flow_progress_tracker.py — Live Playwright 5-Acc x1 Rotation Telemetry.
 
 Tracks real execution state for S07 (Nano Banana 2.1 x1) and S08 (Omni 1.2 Flash x1)
-in `<ep_dir>/flow_progress.json`, and reconciles disk artifacts cleanly with zero mocks
+in `<ep_dir>/flow_progress.json`, and reconciles authentic disk artifacts cleanly
 (Rule 118, Rule 125).
 """
 
@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from core.config import CANONICAL_DISABLED_FLOW_ACCOUNTS, CANONICAL_FLOW_PRIORITY_ORDER
+
+logger = logging.getLogger("app.services.flow_progress_tracker")
 
 
 def _atomic_write_json(path: Path, data: Dict[str, Any]) -> None:
@@ -38,8 +41,8 @@ def _load_doc(ep_dir: Path) -> Dict[str, Any]:
                 doc.setdefault("run_id", Path(ep_dir).name)
                 doc.setdefault("stages", {})
                 return doc
-        except (OSError, json.JSONDecodeError):
-            pass
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.debug("[flow_progress_tracker] Ignoring unreadable progress file %s: %s", fp, exc)
     return {"run_id": Path(ep_dir).name, "stages": {}}
 
 
@@ -274,8 +277,8 @@ def read_or_reconcile_flow_progress(ep_dir: Path) -> Dict[str, Any]:
                     slot = cl.get("account_slot") or cl.get("flow_slot")
                     if out_n in existing_names and slot in slot_counts:
                         slot_counts[slot] += 1
-            except (OSError, json.JSONDecodeError):
-                pass
+            except (OSError, json.JSONDecodeError) as exc:
+                logger.debug("[flow_progress_tracker] Ignoring unreadable manifest %s: %s", manifest_path, exc)
         done_s8 = len(mp4s)
         status_s8 = "done" if (total_s8 > 0 and done_s8 >= total_s8) else ("partial" if done_s8 > 0 else "pending")
         accounts_s8 = {
