@@ -153,3 +153,16 @@ class HG3VisualAuditReport(BaseModel):
 ## 3. QUARANTINED LEGACY SCHEMAS (CHỈ PHỤC VỤ HERMETIC `e2e_min` BACKWARD COMPAT)
 
 - `MasterSheetAssetBundle` (`FT-201`), `OmniTactilePlate` (`FT-203`), `RemotionSceneProp` (`FT-204`), `DynamicMasterArtManifest` (`FT-206`), `ContinuousDeskWorldProps` (`FT-207`) không còn được kích hoạt trong luồng `prod` sau HG2.
+
+---
+
+## 4. CHÍNH SÁCH THỊ TRƯỜNG ON-DEMAND (`VN` MANUAL-ONLY & PREVIEW-ONLY)
+
+- `AUTO_SCHEDULED_MARKETS = ("EN", "KR", "JP")` — lịch tuần tự động giữ nguyên (`T2/T5 → EN`, `T3/T6 → KR`, `T4/T7 → JP`, `CN → Nghỉ`).
+- `MANUAL_ONLY_MARKETS = ("VN",)` & `PREVIEW_ONLY_MARKETS = ("VN",)` — tuyệt đối không chạy trong cron hay `--force-all-markets`.
+- Trigger thủ công hợp lệ:
+  - CLI: `python3 scripts/run_trend_pipeline.py --market VN [--no-produce] [--term "..."]`
+  - Web Studio API: `POST /api/studio/scans` & `POST /api/studio/scans/telegram-card`
+  - Telegram Bot: lệnh `/scan_vn` (hoặc `/vn`) & callback `scan_vn:discover|produce|list`
+- Guard Upload YouTube: `youtube_upload.upload_from_payload()` và `youtube_upload_market_ext.upload_from_payload_market()` trả về `{"upload_blocked": True, "reason": "vn_preview_only_no_auto_upload", "market": "VN"}` trừ khi `VF_ALLOW_VN_YOUTUBE_UPLOAD=1`.
+- Agent Evaluation Contract: `GET /api/studio/reviews?market=VN` và `GET /api/studio/episodes/{run_id}/review-bundle` (chỉ đọc artifact thật trên đĩa, zero-mock).

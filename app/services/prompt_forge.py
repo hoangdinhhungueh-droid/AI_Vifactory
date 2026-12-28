@@ -149,6 +149,15 @@ def resolve_market_profile(market: str = "EN") -> dict:
             "fg_negatives": "no Caucasian traits, no Western facial structure, no blue eyes, no blond hair, no American corporate look, no passive blank stare, no lifeless neutral pose, no passport photo posture, no dead eyes, no English text, no Latin letters",
             "bg_negatives": "no generic Western American cityscapes, no foreign architecture, no New York office aesthetic, no English text, no Latin words on whiteboards, no English signage, no American flags, no generic gray cubicles"
         }
+    elif m in ("VN", "VI", "VIETNAM", "VIETNAMESE"):
+        return {
+            "market_code": "VN",
+            "market_name": "Vietnamese (Vietnam)",
+            "fg_anchor": "Authentic Vietnamese individual, distinct Southeast Asian Vietnamese facial structure, contemporary Vietnamese corporate executive or investigative analyst attire, tailored dark suit or formal office shirt with corporate ID lanyard, dynamic high-stakes body posture leaning over financial ledgers, active physical interaction with authentic Vietnamese dossier stamped with circular cinnabar red official institutional seal (dấu mộc đỏ), intense focused micro-expressions, dramatic documentary character acting",
+            "bg_anchor": "Authentic contemporary Vietnamese corporate or institutional headquarters setting, modern Ho Chi Minh City or Hanoi financial district architecture, dark wood conference table with frosted glass partitions, stacked ledger binders and archival folders, panoramic city skyline view with subtle warm humidity glow and high-contrast chiaroscuro lighting",
+            "fg_negatives": "no Caucasian traits, no Western facial structure, no blue eyes, no blond hair, no American corporate look, no passive blank stare, no lifeless neutral pose, no passport photo posture, no dead eyes, no English labels, no foreign currency emblems",
+            "bg_negatives": "no generic Western American cityscapes, no New York office aesthetic, no English signage on boards or walls, no American flags, no generic gray cubicles"
+        }
     else:  # EN, US, UK, CA, AU, NZ
         return {
             "market_code": "EN",

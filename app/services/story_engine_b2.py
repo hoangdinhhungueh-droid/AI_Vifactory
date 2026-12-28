@@ -34,8 +34,8 @@ import json as json_lib
 NOTION_STORY_DB_ID = os.getenv("STORY_LIBRARY_DB_ID", "b0301989-2400-836b-bdb5-8131fea17736")
 EPISODES_BASE_DIR = os.getenv("VF_EPISODES_DIR", "/var/vf/episodes")
 PENDING_TASKS_DIR = "/var/vf/pending_tasks"
-SUPPORTED_MARKETS = frozenset({"EN", "JP", "KR"})
-MARKET_SYNONYMS = {"JA": "JP", "KO": "KR"}
+SUPPORTED_MARKETS = frozenset({"EN", "JP", "KR", "VN"})
+MARKET_SYNONYMS = {"JA": "JP", "KO": "KR", "VI": "VN", "VIETNAM": "VN", "VIETNAMESE": "VN"}
 KNOWN_MARKETS = SUPPORTED_MARKETS  # Deprecated alias: use SUPPORTED_MARKETS
 ACT_PATTERN = re.compile(r'(=== ACT [I|V|X]+ ===.*?)(?=(=== ACT [I|V|X]+ ===|\Z))', re.DOTALL)
 
@@ -45,12 +45,23 @@ _LATIN_STANDARD_CHARS = re.compile(
     r"^[\w\s\d.,!?'\"()/:;—–\-%$&#@+*~<>\[\]{}^_=|\u00A0-\u00FF\u2010-\u2027\u2030-\u205E\u20AC\u2018-\u201D\u2026]*$",
     re.UNICODE,
 )
-_OUT_OF_LOCALE_CHARS = re.compile(
+_VIETNAMESE_DIACRITICS = re.compile(
     r"[\u1EA0-\u1EF9"                                    # Latin Extended Additional (Vietnamese diacritics)
-    r"\u0102\u0103\u0110\u0111\u01A0\u01A1\u01AF\u01B0"  # Latin Extended-A/B (ă, đ, ơ, ư)
-    r"\u0400-\u04FF"                                    # Cyrillic
+    r"\u0102\u0103\u0110\u0111\u01A0\u01A1\u01AF\u01B0]",  # Latin Extended-A/B (ă, đ, ơ, ư)
+    re.UNICODE,
+)
+_NON_LATIN_FOREIGN_CHARS = re.compile(
+    r"[\u0400-\u04FF"                                    # Cyrillic
     r"\u0600-\u06FF"                                    # Arabic
     r"\u0E00-\u0E7F]",                                  # Thai
+    re.UNICODE,
+)
+_OUT_OF_LOCALE_CHARS = re.compile(
+    r"[\u1EA0-\u1EF9"
+    r"\u0102\u0103\u0110\u0111\u01A0\u01A1\u01AF\u01B0"
+    r"\u0400-\u04FF"
+    r"\u0600-\u06FF"
+    r"\u0E00-\u0E7F]",
     re.UNICODE,
 )
 _CJK_CHARS = re.compile(r"[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\u3400-\u4DBF]", re.UNICODE)
@@ -67,36 +78,44 @@ def normalize_market(market: str) -> str:
 
 
 def validate_market_supported(market: str) -> str:
-    """Validate that the market is one of the 3 canonical production markets (EN, JP, KR).
-    Strictly forbids 'VI' or 'VN' (Fail-Fast).
+    """Validate that the market is one of the canonical supported markets (EN, JP, KR, VN).
+    VN is enabled strictly for manual-only / on-demand preview runs (Rule 118, 128, 134).
     """
     m = normalize_market(market)
     if m not in SUPPORTED_MARKETS:
         raise ValueError(
             f"Unsupported market '{market}'. Video Factory strictly supports canonical markets "
-            f"{sorted(SUPPORTED_MARKETS)}. Market 'VI'/'VN' is forbidden."
+            f"{sorted(SUPPORTED_MARKETS)}."
         )
     return m
 
 
 def _strip_market_prefix(text: str) -> str:
-    """Strip leading market tags like [EN], [JP], [KR], [JA], [KO]."""
+    """Strip leading market tags like [EN], [JP], [KR], [JA], [KO], [VN], [VI]."""
     if not text:
         return ""
-    return re.sub(r"^\[(?:KR|JP|JA|KO|EN)\]\s*", "", text).strip()
+    return re.sub(r"^\[(?:KR|JP|JA|KO|EN|VN|VI)\]\s*", "", text).strip()
 
 
 def is_valid_market_text(text: str, market: str) -> bool:
     """Validates that a topic/text string conforms to the character set of the canonical market (Rule 128).
-    Supports only the 3 canonical production markets: EN, JP, KR.
-    Strictly forbids out-of-locale scripts (e.g. Vietnamese diacritics, Cyrillic, Thai, Arabic).
+    Supports canonical markets: EN, JP, KR (auto-scheduled) and VN (manual-only preview).
+    Strictly forbids out-of-locale scripts (e.g. Vietnamese diacritics in EN/JP/KR, Cyrillic, Thai, Arabic).
     """
     if not text or not text.strip():
         return False
     clean = text.strip()
     m = normalize_market(market)
 
-    if _OUT_OF_LOCALE_CHARS.search(clean):
+    if _NON_LATIN_FOREIGN_CHARS.search(clean):
+        return False
+
+    if m == "VN":
+        if _CJK_CHARS.search(clean) or _HANGUL_CHARS.search(clean):
+            return False
+        return bool(re.search(r"[A-Za-zÀ-ỹĐđ]", clean))
+
+    if _VIETNAMESE_DIACRITICS.search(clean):
         return False
 
     if m == "EN":
@@ -377,8 +396,6 @@ def load_task_metadata(task_id: str) -> dict:
 
     parts = [p for p in re.split(r"[_-]", task_id) if p]
     head = parts[0].upper() if parts else ""
-    if head in ("VI", "VN"):
-        raise ValueError(f"Unsupported market '{head}' in task_id '{task_id}'. Market 'VI'/'VN' is forbidden.")
     norm_head = normalize_market(head)
     mkt = norm_head if norm_head in SUPPORTED_MARKETS else "EN"
     body = [p for p in parts[1:] if not re.fullmatch(r"ep\d+", p, re.I)]
@@ -489,12 +506,14 @@ def adapt_master_spoken_script(full_script: str, market: str = "EN", topic: str 
                 parsed = prune_and_tighten_spoken_script(parsed, market=mkt, topic=topic, audit_feedback="Initial split exceeds 14.8-minute voiceover ceiling.")
         return parsed
 
-    lang_name = "English" if mkt == "EN" else ("Japanese" if mkt in ["JP", "JA"] else ("Korean" if mkt in ["KR", "KO"] else "English"))
+    lang_name = "English" if mkt == "EN" else ("Japanese" if mkt in ["JP", "JA"] else ("Korean" if mkt in ["KR", "KO"] else ("Vietnamese" if mkt in ["VN", "VI"] else "English")))
 
     if mkt == "KR":
         target_desc = "3,200 to 3,600 Korean Hangul syllables across 120 to 150 breath-timed sentences (each 20-30 syllables), for ~12-14 min narration at natural docudrama pace (~250-270 syllables/min). Do NOT compress or drop story content."
     elif mkt == "JP":
         target_desc = "3,400 to 3,800 Japanese characters across 120 to 150 breath-timed sentences (each 22-35 characters), for ~12-14 min narration at natural docudrama pace (~270-300 chars/min). Do NOT compress or drop story content."
+    elif mkt in ("VN", "VI"):
+        target_desc = "2,200 to 2,700 Vietnamese words across 120 to 160 breath-timed sentences (each 12-20 words), for ~10-12 min narration at natural docudrama pace (~225 words/min / 3.75 w/s). Do NOT compress or drop story content."
     else:
         target_desc = "1,800 to 2,200 English words across 130 to 160 breath-timed sentences (each 10-16 words), for ~12-14 min narration (~140-160 WPM). Do NOT compress or drop story content."
 
@@ -737,12 +756,16 @@ def deterministic_tighten_spoken_script(spoken_data: dict, market: str = "EN") -
         pruned_sents = []
         disclaimer_hits = 0
         has_fact_marker = re.compile(r'(\d+|%|년|월|일|억|만|조|원|달러|위안|엔|곳|건|명|인|배|단계|호|층|공정위|드림하우징)') if mkt == "KR" else (
-            re.compile(r'(\d+|%|年|月|日|億|万|兆|円|ドル|件|名|社|段階|倍)') if mkt == "JP" else re.compile(r'(\d+|%|\$|billion|million|percent|court|sec|ftc)')
+            re.compile(r'(\d+|%|年|月|日|億|万|兆|円|ドル|件|名|社|段階|倍)') if mkt == "JP" else (
+                re.compile(r'(\d+|%|tỷ|triệu|nghìn|đồng|VNĐ|USD|năm|tháng|ngày|vụ|người|lần|kiểm toán|ngân hàng)', re.IGNORECASE) if mkt in ("VN", "VI") else re.compile(r'(\d+|%|\$|billion|million|percent|court|sec|ftc)')
+            )
         )
         for s in tightened_sents:
             txt = s["text"]
             is_disclaimer = any(k in txt for k in ["제공된 보도 자료", "확인되지 않습니다", "단정하지 않습니다", "추측으로 채우지", "보도만으로 특정"]) if mkt == "KR" else (
-                any(k in txt for k in ["報道資料には", "確認されていません", "断定しません", "推測で埋める"]) if mkt == "JP" else any(k in txt for k in ["cannot be confirmed", "not specified in reports", "we do not conclude"])
+                any(k in txt for k in ["報道資料には", "確認されていません", "断定しません", "推測で埋める"]) if mkt == "JP" else (
+                    any(k in txt.lower() for k in ["chưa được xác minh", "không thể khẳng định", "theo tài liệu cung cấp", "không suy đoán"]) if mkt in ("VN", "VI") else any(k in txt for k in ["cannot be confirmed", "not specified in reports", "we do not conclude"])
+                )
             )
             # Keep the FIRST disclaimer for reporting integrity, but prune 2nd+ repeats if no facts/numbers
             if is_disclaimer and not has_fact_marker.search(txt):
@@ -793,7 +816,7 @@ def prune_and_tighten_spoken_script(spoken_data: dict, market: str = "EN", topic
         f"Auto-escalating to LLM Spoken Pruning Engine (GPT-6-Astra) to achieve broadcast compliance..."
     )
 
-    lang_name = "Korean" if mkt in ("KR", "KO") else ("Japanese" if mkt in ("JP", "JA") else "English")
+    lang_name = "Korean" if mkt in ("KR", "KO") else ("Japanese" if mkt in ("JP", "JA") else ("Vietnamese" if mkt in ("VN", "VI") else "English"))
     sentences = tightened.get("sentences") or spoken_data.get("sentences") or spoken_data.get("spoken_sentences", [])
     script_text = t_text or spoken_data.get("spoken_script_text") or spoken_data.get("spoken_script", "")
     target_units_desc = "3,200 - 3,600 characters/syllables (~11-13 min)" if is_cjk else "1,600 - 1,900 words (~11-13 min)"
@@ -927,7 +950,7 @@ def generate_5_arc_story(task_id: str, custom_meta: dict | None = None, force: b
     
     logger.info(f"[story_engine] Starting 5-Act story generation for {task_id} ({mkt}) | Topic: {topic} | Angle: {viral_angle}... [Intel: {intel_status}, Gap: {bool(competitor_gap)}]")
     
-    lang_name = "English" if mkt == "EN" else ("Japanese" if mkt == "JP" else "Korean")
+    lang_name = "English" if mkt == "EN" else ("Japanese" if mkt == "JP" else ("Vietnamese" if mkt == "VN" else "Korean"))
 
     # Load authentic dynamic rules directly from Notion Single Source of Truth + Vox Docudrama Engine
     editorial_skills = get_b2_editorial_skills()
@@ -1015,6 +1038,19 @@ CRITICAL HOOK INSTRUCTION: You MUST open Act I by immediately using or adapting 
             "   - Close loops in each Act using: 그 이유는, 결국, 답은, 분명한 것은, 확실한 것은, 드러난 사실은, 밝혀진 것은, 때문이다 (~2 per Act).\n"
             "   CRITICAL LINGUISTIC PURITY (RULE 120 & RULE 128): 100% Korean prose. STRICTLY FORBIDDEN: Do NOT write raw English words in Korean prose!"
         )
+    elif mkt == "VN":
+        check7_mandate = (
+            "• Check 7 (5-Act Architectural Cues - Vietnamese Native Vocabulary):\n"
+            "   - Act I (Hook/Shock): sụp đổ, chấn động, phá sản, khủng hoảng, nghịch lý, bất thường, cảnh báo, and questions '?'.\n"
+            "   - Act II (The False Narrative): truyền thông, tuyên bố chính thức, lầm tưởng, ngộ nhận, giả thuyết, bề nổi, lịch sử.\n"
+            "   - Act III (Systemic Blindspot): điểm mù, kẽ hở, tài liệu, hồ sơ, rò rỉ, kiểm toán, manh mối, nhưng, tuy nhiên.\n"
+            "   - Act IV (The Smoking Gun): bằng chứng, vạch trần, thủ phạm, sai phạm, hưởng lợi, phán quyết, đỉnh điểm.\n"
+            "   - Act V (The Modern Mirror): gương soi, cảnh tỉnh, bài học, hiện nay, hôm nay, bản án, di sản, hệ thống.\n"
+            "• Check 8 & 9 (Open & Close Curiosity Loops - Vietnamese Vocabulary):\n"
+            "   - Open loops in each Act using: vì sao, tại sao, liệu rằng, câu hỏi thật sự, điều gì, ai là người (~2 per Act).\n"
+            "   - Close loops in each Act using: câu trả lời là, đó là lý do, rốt cuộc, sự thật lộ ra, kết quả cho thấy (~2 per Act).\n"
+            "   CRITICAL LINGUISTIC PURITY (RULE 120 & RULE 128): 100% natural Vietnamese prose with full diacritics!"
+        )
     else:
         check7_mandate = (
             "• Check 7 (5-Act Architectural Cues): Each Act must explicitly weave in its architectural vocabulary:\n"
@@ -1038,6 +1074,12 @@ CRITICAL HOOK INSTRUCTION: You MUST open Act I by immediately using or adapting 
             "Structure per Act: Approximately 680-760 Japanese characters across 3-4 vivid, investigative paragraphs per Act.\n"
             "Strict Requirement: Scripts under 3,000 characters or under 1,000 word units will be rejected by the story gate.\n\n"
         )
+    elif mkt == "VN":
+        length_mandate = (
+            "Total Word Count Target: 2,200 - 2,700 Vietnamese words (~10 to 12 minutes narration at ~225 WPM / 3.75 w/s) across 5 structured Acts.\n"
+            "Structure per Act: Approximately 440-540 Vietnamese words across 3-4 vivid, investigative paragraphs per Act.\n"
+            "Strict Requirement: Scripts under 1,700 words will be rejected by the story gate.\n\n"
+        )
     else:
         length_mandate = (
             "Total Word Count Target: 1,800 - 2,200 words (~12 to 15 minutes narration at ~150 WPM) across 5 structured Acts.\n"
@@ -1059,6 +1101,13 @@ CRITICAL HOOK INSTRUCTION: You MUST open Act I by immediately using or adapting 
             "  1. State reporting limitations or evidentiary disclaimers EXACTLY ONCE where relevant.\n"
             "  2. STRICTLY FORBIDDEN: Repeating defensive disclaimers across multiple acts, listing redundant media names, or writing rhetorical looping.\n"
             "  3. Maintain relentless clinical docudrama tension. Target 3,400-3,800 Japanese characters. Do NOT exceed 4,000 characters.\n"
+        )
+    elif mkt in ("VN", "VI"):
+        cjk_anti_bloat = (
+            "• STRICT VIETNAMESE PACING & ANTI-DISCLAIMER MANDATE (Rule 120 & Rule 130):\n"
+            "  1. Chỉ nêu giới hạn bằng chứng hoặc ghi chú thông tin sơ bộ ĐÚNG MỘT LẦN ở vị trí cần thiết.\n"
+            "  2. CẤM lặp lại câu rào đón phòng thủ qua nhiều hồi hoặc kéo dài văn mẫu.\n"
+            "  3. Giữ nhịp phóng sự điều tra sắc lạnh. Mục tiêu 2.200–2.700 từ tiếng Việt.\n"
         )
 
     chrono_cadence_instructions = {

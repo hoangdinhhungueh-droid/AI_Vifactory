@@ -81,6 +81,18 @@ EN_SUB_GEOS = ["US", "GB", "CA", "AU", "NZ"]
 
 V7_POOL_FILE = os.path.join(_PROJECT_ROOT, "data", "v7_winning_pool.json")
 
+def _norm_b1_market(market: Optional[str]) -> str:
+    """Normalize incoming market aliases (JA->JP, KO->KR, VI/VIETNAM/VIETNAMESE->VN)."""
+    m = (market or "EN").strip().upper()
+    if m == "JA":
+        return "JP"
+    if m == "KO":
+        return "KR"
+    if m in ("VI", "VIETNAM", "VIETNAMESE"):
+        return "VN"
+    return m
+
+
 def fetch_pending_v7_candidates(market: str = "EN") -> list:
     """Đọc các ứng viên V7 có trạng thái PENDING từ data/v7_winning_pool.json."""
     if not os.path.isfile(V7_POOL_FILE):
@@ -88,7 +100,7 @@ def fetch_pending_v7_candidates(market: str = "EN") -> list:
     try:
         with open(V7_POOL_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-            m_up = (market or "EN").upper()
+            m_up = _norm_b1_market(market)
             cands = []
             for c in data.get("candidates", []):
                 if c.get("status") == "PENDING" and c.get("candidate_id", "").startswith(f"V7_{m_up}_"):
@@ -199,13 +211,20 @@ MARKET_CONFIG = {
         "gl": "KR",
         "lang_name": "Korean",
         "intent_modifiers": ["원리", "사건의 진실", "폭망 이유", "비하인드", "충격 실체", "해설"]
+    },
+    "VN": {
+        "geos": ["VN"],
+        "hl": "vi",
+        "gl": "VN",
+        "lang_name": "Vietnamese",
+        "intent_modifiers": ["sự thật", "vì sao sụp đổ", "giải mã", "bê bối", "lừa đảo", "phân tích"]
     }
 }
 
 
 def fetch_ground_truth_factsheet(term: str, market: str) -> dict:
     """Fetch factual, verified baseline from Wikipedia REST API to prevent AI hallucination/bias."""
-    m_up = (market or "EN").upper()
+    m_up = _norm_b1_market(market)
     wiki_extract = _fetch_native_wiki_extract(term, m_up)
     return {
         "term": term,
@@ -219,7 +238,7 @@ def fetch_live_news_catalyst(term: str, market: str, count: int = 6) -> list:
     """Fetch live news articles via Google News RSS for the term to identify the exact 24-48h news catalyst.
     Zero-quota, zero rate limit, essential for Rule 130 search-intent payoff.
     """
-    m_up = (market or "EN").upper()
+    m_up = _norm_b1_market(market)
     cfg = MARKET_CONFIG.get(m_up, MARKET_CONFIG["EN"])
     hl = cfg["hl"]
     gl = cfg["gl"]
@@ -259,7 +278,7 @@ def fetch_live_news_catalyst(term: str, market: str, count: int = 6) -> list:
 
 def perform_direct_platform_recon(term: str, market: str) -> dict:
     """Directly searches the keyword across Google Autocomplete, YouTube Autocomplete, and YouTube Search."""
-    m_up = (market or "EN").upper()
+    m_up = _norm_b1_market(market)
     cfg = MARKET_CONFIG.get(m_up, MARKET_CONFIG["EN"])
     hl = cfg["hl"]
     gl = cfg["gl"]
@@ -270,7 +289,7 @@ def perform_direct_platform_recon(term: str, market: str) -> dict:
     seen = set()
     try:
         from pytrends.request import TrendReq
-        hl_code = "en-US" if m_up == "EN" else ("ja-JP" if m_up == "JP" else "ko-KR")
+        hl_code = {"EN": "en-US", "JP": "ja-JP", "KR": "ko-KR", "VN": "vi-VN"}.get(m_up, "en-US")
         pt = TrendReq(hl=hl_code, tz=360, timeout=(6.0, 6.0))
         pt.build_payload([term], timeframe='now 7-d', geo=gl)
         rel = pt.related_queries()
@@ -369,7 +388,7 @@ def fetch_live_trending_terms(market: str, custom_seed: str = None) -> list[dict
     """Fetch live trending search terms across official Google Trends RSS feeds,
     deduplicating against the permanent topic history registry.
     """
-    m_up = (market or "EN").upper()
+    m_up = _norm_b1_market(market)
     cfg = MARKET_CONFIG.get(m_up, MARKET_CONFIG["EN"])
     geos = cfg["geos"]
 
@@ -553,6 +572,22 @@ def fetch_live_trending_terms(market: str, custom_seed: str = None) -> list[dict
             "corporate cover up documentary", "safety test falsification scandal", "regulatory loophole explained", "pension crisis collapse",
             # Pillar 7: Hidden Fortunes & Underground Flows
             "money laundering network exposed", "shadow banking scheme", "offshore tax evasion documentary"
+        ],
+        "VN": [
+            # Pillar 1: Business Rise & Fall
+            "vì sao phá sản", "sự sụp đổ của", "phân tích vỡ nợ", "khủng hoảng doanh nghiệp",
+            # Pillar 2: Modern History & Systemic Crisis
+            "sự thật đằng sau", "giải mã khủng hoảng", "bê bối lớn nhất", "câu chuyện chưa kể",
+            # Pillar 3: True Crime Non-Graphic
+            "đại án kinh tế", "tham ô tài sản", "chiếm đoạt tài sản", "gian lận kế toán", "rửa tiền là gì",
+            # Pillar 4: Psychology & Behavioral Manipulation
+            "thao túng tâm lý", "mô hình đa cấp", "bẫy tài chính", "lừa đảo đầu tư", "hội chứng đám đông",
+            # Pillar 5: Tech & Geopolitical Battles
+            "cuộc chiến bán dẫn", "đứt gãy chuỗi cung ứng", "độc quyền công nghệ", "địa chính trị kinh tế",
+            # Pillar 6: Institutional & Regulatory Chokepoints
+            "thu hồi sản phẩm", "bê bối kiểm định", "kẽ hở pháp lý", "sai phạm kiểm toán", "bẫy trái phiếu",
+            # Pillar 7: Hidden Fortunes & Underground Flows
+            "dòng tiền ngầm", "thao túng thị trường", "sân sau doanh nghiệp", "trốn thuế quy mô lớn"
         ]
     }
     yt_seeds = PILLAR_SEEDS_BY_MARKET.get(m_up, PILLAR_SEEDS_BY_MARKET["EN"])
@@ -991,6 +1026,16 @@ FORENSIC_ANCHORS = {
         # Tech, Institutional, Regulatory Chokepoints & Non-Graphic Crime
         "資金洗浄", "技術流出", "品質不正", "過労死", "年金崩壊", "敵対的買収",
         "データ改ざん", "裏金", "知能犯", "公金横領", "サプライチェーン"
+    ],
+    "VN": [
+        # Business & Financial
+        "phá sản", "sụp đổ", "vỡ nợ", "khủng hoảng", "thua lỗ", "bán tháo", "thâu tóm",
+        "trái phiếu", "ngân hàng", "kiểm toán", "sai phạm", "nợ xấu", "tạm ngừng", "bê bối",
+        # Psychology & Behavioral Manipulation
+        "lừa đảo", "đa cấp", "thao túng", "tâm lý", "bẫy tài chính", "ponzi", "chiếm đoạt",
+        # Tech, Institutional, Regulatory Chokepoints & Non-Graphic Crime
+        "tham ô", "khởi tố", "rửa tiền", "thu hồi", "gian lận", "độc quyền", "cảnh báo",
+        "vạch trần", "chuỗi cung ứng", "bán dẫn", "kiểm định", "điều tra", "trốn thuế"
     ]
 }
 
@@ -1004,7 +1049,7 @@ def forensic_pre_filter(candidate: dict, market: str) -> tuple[bool, str]:
     if source == "custom_seed":
         return True, "Bypassed: custom seed"
 
-    m_up = (market or "EN").upper()
+    m_up = _norm_b1_market(market)
     anchors = FORENSIC_ANCHORS.get(m_up, FORENSIC_ANCHORS["EN"])
 
     term = candidate.get("term", "").strip() or candidate.get("title", "").strip()
@@ -1124,7 +1169,7 @@ def discover_and_produce_market_trend(
         max_scan_candidates = int(kwargs.pop("max_candidates"))
     preset = kwargs.pop("preset", None) or os.getenv("VF_PRESET")
 
-    m_up = (market or "EN").upper()
+    m_up = _norm_b1_market(market)
     now = get_vn_now()
     explicit_force = os.getenv("B1_FORCE_CRAWL") == "1" or bool(kwargs.pop("force", False))
     lock_token = uuid.uuid4().hex

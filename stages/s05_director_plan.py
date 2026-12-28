@@ -418,7 +418,12 @@ def build_vox_scene_prompts(
             interacting_tool_override=tool_prop,
         )
     except Exception as _img_err:
-        non_en_neg = ", no English text, no Latin letters, no English words, no English labels, no floating English typography, no Western alphabet" if market_str not in ("EN", "US", "GB") else ""
+        if market_str in ("VN", "VI", "VIETNAM"):
+            non_en_neg = ", no English text, no English words, no English labels, no floating English typography"
+        elif market_str not in ("EN", "US", "GB"):
+            non_en_neg = ", no English text, no Latin letters, no English words, no English labels, no floating English typography, no Western alphabet"
+        else:
+            non_en_neg = ""
         image_prompt = (
             f"Authentic Vox CL3 visual system editorial documentary frame in paper-cut collage style. "
             f"[Layer 1: Deep 3D paper diorama on aged archival cream newsprint and kraft cardstock with subtle print halftone grid] -> "
@@ -1965,6 +1970,8 @@ def resolve_market_redacted_terms(market: str = "EN") -> List[str]:
         return ["極秘", "機密", "未確認", "非公開", "不適切", "不正"]
     elif m == "KR":
         return ["기밀", "미확인", "부적절", "위반"]
+    elif m in ("VN", "VI", "VIETNAM"):
+        return ["MẬT", "TỐI MẬT", "CHƯA XÁC MINH", "HẠN CHẾ"]
     return ["CONFIDENTIAL", "UNVERIFIED", "RESTRICTED"]
 
 

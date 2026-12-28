@@ -66,6 +66,13 @@
     selectJob: document.getElementById("select-job"),
     btnStopJob: document.getElementById("btn-stop-job"),
     jobLogConsole: document.getElementById("job-log-console"),
+    manualScanForm: document.getElementById("manual-scan-form"),
+    scanMarket: document.getElementById("scan-market"),
+    scanMode: document.getElementById("scan-mode"),
+    scanCustomTerm: document.getElementById("scan-custom-term"),
+    btnRunManualScan: document.getElementById("btn-run-manual-scan"),
+    btnSendVnTgCard: document.getElementById("btn-send-vn-tg-card"),
+    scanFeedback: document.getElementById("scan-feedback"),
     scriptStatsBadge: document.getElementById("script-stats-badge"),
     scriptBeatsList: document.getElementById("script-beats-list"),
     sceneSearch: document.getElementById("scene-search"),
@@ -78,6 +85,8 @@
     voicePlayer: document.getElementById("voice-player"),
     activeKaraokeBanner: document.getElementById("active-karaoke-banner"),
     subkaraCueList: document.getElementById("subkara-cue-list"),
+    renderPreviewBadge: document.getElementById("render-preview-badge"),
+    linkReviewBundle: document.getElementById("link-review-bundle"),
     linkMasterSheet: document.getElementById("link-master-sheet"),
     linkDownloadMp4: document.getElementById("link-download-mp4"),
     finalVideoPlayer: document.getElementById("final-video-player"),
@@ -646,6 +655,18 @@
       els.linkMasterSheet.hidden = true;
     }
 
+    if (state.activeRunId && els.linkReviewBundle) {
+      els.linkReviewBundle.href = `/api/studio/episodes/${encodeURIComponent(state.activeRunId)}/review-bundle`;
+      els.linkReviewBundle.hidden = false;
+    } else if (els.linkReviewBundle) {
+      els.linkReviewBundle.hidden = true;
+    }
+
+    if (els.renderPreviewBadge) {
+      const mkt = ((state.activeDetail && state.activeDetail.summary && state.activeDetail.summary.market) || "").toUpperCase();
+      els.renderPreviewBadge.hidden = mkt !== "VN";
+    }
+
     const sizeMb = ren.file_size_bytes ? `${(ren.file_size_bytes / (1024 * 1024)).toFixed(1)} MB` : "Chưa có";
     const metrics = [
       ["Verdict QC", qc.verdict || "Chưa có"],
@@ -954,6 +975,49 @@
   });
 
   els.selectJob.addEventListener("change", (e) => attachJobStream(e.target.value));
+
+  if (els.manualScanForm) {
+    els.manualScanForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      els.btnRunManualScan.disabled = true;
+      els.scanFeedback.textContent = "Đang khởi chạy quét thủ công...";
+      try {
+        const res = await apiJson("/api/studio/scans", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            market: els.scanMarket.value || "VN",
+            mode: els.scanMode.value || "discover",
+            preset: els.selectPreset.value || "papercut_stopmotion",
+            custom_term: (els.scanCustomTerm.value || "").trim() || null,
+          }),
+        });
+        els.scanFeedback.textContent = `Đã kích hoạt ${res.run_id}`;
+        await refreshJobs(res.job_id);
+      } catch (err) {
+        els.scanFeedback.textContent = `Lỗi quét: ${err.message}`;
+      } finally {
+        els.btnRunManualScan.disabled = false;
+      }
+    });
+  }
+
+  if (els.btnSendVnTgCard) {
+    els.btnSendVnTgCard.addEventListener("click", async () => {
+      els.btnSendVnTgCard.disabled = true;
+      els.scanFeedback.textContent = "Đang gửi thẻ quét VN lên Telegram...";
+      try {
+        const res = await apiJson("/api/studio/scans/telegram-card", { method: "POST" });
+        els.scanFeedback.textContent = res.sent
+          ? `Đã gửi thẻ Telegram (msg_id=${res.telegram_message_id})`
+          : "Bot Telegram chưa bật hoặc thiếu cấu hình token/chat_id.";
+      } catch (err) {
+        els.scanFeedback.textContent = `Lỗi gửi Telegram: ${err.message}`;
+      } finally {
+        els.btnSendVnTgCard.disabled = false;
+      }
+    });
+  }
 
   els.btnCloseAuth.addEventListener("click", () => {
     els.authModal.hidden = true;

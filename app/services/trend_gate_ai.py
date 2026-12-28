@@ -67,11 +67,11 @@ except ImportError:
 RAW_POOL_DIR = str(resolve_raw_pool_dir())
 DEFAULT_MARKETS = [m.strip().upper() for m in
                    os.getenv("DISCOVERY_V5_MARKETS", "EN,JP,KR").split(",") if m.strip()]
-SERP_GEO = {"US": "US", "JP": "JP", "KR": "KR", "GB": "GB", "AU": "AU", "CA": "CA",
+SERP_GEO = {"US": "US", "JP": "JP", "KR": "KR", "VN": "VN", "GB": "GB", "AU": "AU", "CA": "CA",
             "DE": "DE", "NZ": "NZ"}
 
 # hl/gl for the free Google/YouTube autocomplete + Trends RSS lanes (06/08/2026).
-AC_HL_GL = {"US": ("en", "US"), "JP": ("ja", "JP"), "KR": ("ko", "KR"),
+AC_HL_GL = {"US": ("en", "US"), "JP": ("ja", "JP"), "KR": ("ko", "KR"), "VN": ("vi", "VN"),
             "GB": ("en", "GB"), "AU": ("en", "AU"), "CA": ("en", "CA"),
             "DE": ("de", "DE"), "NZ": ("en", "NZ")}
 
@@ -109,6 +109,13 @@ AUTOCOMPLETE_SEEDS_BY_MARKET = {
         "true_crime": "실화 범죄 수사 다큐",
         "psychology": "심리 조작 가스라이팅 행동심리",
         "tech_geopolitics": "반도체 전쟁 기술 패권 공급망",
+    },
+    "VN": {
+        "business": "phá sản sụp đổ bê bối doanh nghiệp",
+        "modern_history": "khủng hoảng kinh tế sự thật lịch sử",
+        "true_crime": "đại án kinh tế điều tra gian lận",
+        "psychology": "thao túng tâm lý đa cấp bẫy tài chính",
+        "tech_geopolitics": "cuộc chiến bán dẫn chuỗi cung ứng địa chính trị",
     },
 }
 

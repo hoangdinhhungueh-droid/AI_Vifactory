@@ -48,6 +48,10 @@ def _build_client(market=None):
         refresh = os.environ.get("KR_YT_OAUTH_REFRESH_TOKEN") or os.environ.get("YT_OAUTH_REFRESH_TOKEN_KR")
         cid = os.environ.get("KR_YT_OAUTH_CLIENT_ID") or os.environ.get("YT_OAUTH_CLIENT_ID_KR") or os.environ.get("YT_OAUTH_CLIENT_ID")
         csec = os.environ.get("KR_YT_OAUTH_CLIENT_SECRET") or os.environ.get("YT_OAUTH_CLIENT_SECRET_KR") or os.environ.get("YT_OAUTH_CLIENT_SECRET")
+    elif m in ("vn", "vi"):
+        refresh = os.environ.get("VN_YT_OAUTH_REFRESH_TOKEN") or os.environ.get("YT_OAUTH_REFRESH_TOKEN_VN")
+        cid = os.environ.get("VN_YT_OAUTH_CLIENT_ID") or os.environ.get("YT_OAUTH_CLIENT_ID_VN") or os.environ.get("YT_OAUTH_CLIENT_ID")
+        csec = os.environ.get("VN_YT_OAUTH_CLIENT_SECRET") or os.environ.get("YT_OAUTH_CLIENT_SECRET_VN") or os.environ.get("YT_OAUTH_CLIENT_SECRET")
     else:
         refresh = os.environ.get("YT_OAUTH_REFRESH_TOKEN") or os.environ.get("EN_YT_OAUTH_REFRESH_TOKEN")
         cid = os.environ.get("YT_OAUTH_CLIENT_ID") or os.environ.get("EN_YT_OAUTH_CLIENT_ID")
@@ -127,6 +131,7 @@ def upload_video(video_path, title, description, tags=None,
             lang_sub = (market or "en").lower()
             if lang_sub == "jp": lang_sub = "ja"
             if lang_sub == "kr": lang_sub = "ko"
+            if lang_sub == "vn": lang_sub = "vi"
             youtube.captions().insert(
                 part="snippet",
                 body={
@@ -155,12 +160,28 @@ def upload_from_payload(episode_dir, payload_file="youtube_upload_payload.json",
         market = payload.get("market")
         if not market:
             ep_base = os.path.basename(os.path.normpath(episode_dir)).lower()
-            if ep_base.startswith("jp-"):
+            if ep_base.startswith("jp-") or ep_base.startswith("jp_"):
                 market = "jp"
-            elif ep_base.startswith("kr-"):
+            elif ep_base.startswith("kr-") or ep_base.startswith("kr_"):
                 market = "kr"
+            elif ep_base.startswith("vn-") or ep_base.startswith("vn_") or ep_base.startswith("vi-") or ep_base.startswith("vi_"):
+                market = "vn"
             else:
                 market = "en"
+
+    m_norm = str(market or "en").lower().strip()
+    if m_norm in ("vi", "vietnam", "vietnamese"):
+        m_norm = "vn"
+    market = m_norm
+
+    if m_norm == "vn" and os.getenv("VF_ALLOW_VN_YOUTUBE_UPLOAD", "").strip() != "1":
+        logger.info("[S8][VN] Blocking auto YouTube upload: VN is preview-only by policy (%s).", episode_dir)
+        return {
+            "upload_blocked": True,
+            "reason": "vn_preview_only_no_auto_upload",
+            "market": "VN",
+            "episode_dir": episode_dir,
+        }
 
     # Upload
     target = payload.get("export", {}).get("target_file", "final_169.mp4")

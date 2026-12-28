@@ -81,6 +81,25 @@ _JURISDICTION_REGISTRY: dict[str, dict[str, Any]] = {
         "default_customs": "관세청 (Korea Customs Service)",
         "default_judicial": "서울중앙지방법원",
     },
+    "VN": {
+        "ports": {
+            "hai_phong": {
+                "keywords": ["hải phòng", "hai phong", "lạch huyện", "lach huyen"],
+                "port_name": "Cảng Hải Phòng (Hai Phong Port)",
+                "quarantine": "Chi cục Kiểm dịch & Giám sát An toàn Thực phẩm Hải Phòng",
+                "customs": "Cục Hải quan TP. Hải Phòng",
+            },
+            "cat_lai": {
+                "keywords": ["cát lái", "cat lai", "tp.hcm", "hồ chí minh", "ho chi minh", "sài gòn", "saigon"],
+                "port_name": "Cảng Cát Lái / TP. Hồ Chí Minh",
+                "quarantine": "Cơ quan Kiểm định & Giám sát Chất lượng Khu vực phía Nam",
+                "customs": "Cục Hải quan TP. Hồ Chí Minh",
+            },
+        },
+        "default_quarantine": "Cơ quan Thanh tra & Kiểm định Chất lượng",
+        "default_customs": "Tổng cục Hải quan Việt Nam",
+        "default_judicial": "Tòa án Nhân dân",
+    },
     "EN": {
         "ports": {
             "los_angeles": {
@@ -108,6 +127,8 @@ def resolve_jurisdiction(text: str = "", market: str = "EN", metadata: Optional[
     Guarantees 100% geographic consistency (Rule 130).
     """
     mkt = (market or (metadata.get("market") if metadata else "") or "EN").upper()
+    if mkt in ("VI", "VIETNAM", "VIETNAMESE"):
+        mkt = "VN"
     reg = _JURISDICTION_REGISTRY.get(mkt, _JURISDICTION_REGISTRY["EN"])
     t_low = (text or "").lower()
 

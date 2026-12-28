@@ -681,8 +681,10 @@ class VoxAutomatedDirector:
             # Build tactile composite prompt
             seal_desc = (
                 "a red inkan hanko verification stamp" if self.market == "JP" else (
-                    "a red official ingam verification seal stamp" if self.market == "KR" else
-                    "an official red embossed verification seal stamp"
+                    "a red official ingam verification seal stamp" if self.market == "KR" else (
+                        "a red Vietnamese official circular institutional seal stamp" if self.market in ("VN", "VI") else
+                        "an official red embossed verification seal stamp"
+                    )
                 )
             )
             scene_desc = (

@@ -797,16 +797,16 @@ def generate_cinematography_scene_data(
         "証拠", "違反", "漏洩", "却下", "拒否", "極秘", "機密", "不正", "監査", "記録なし", "未回答", "発覚", "流出", "処分"
     ]
     if any(w in narr_l for w in stamp_triggers):
-        if any(w in narr_l for w in ["reject", "rejected", "denied", "dismissed", "却下", "拒否", "기각"]):
-            stamp_label = "REJECTED" if mkt not in ("JP", "JA") else "却下 // REJECTED"
-        elif any(w in narr_l for w in ["stay", "stayed", "bankruptcy", "insolvency", "freeze", "破産", "凍結"]):
-            stamp_label = "STAYED"
-        elif any(w in narr_l for w in ["fraud", "gian lận", "不正", "違反", "漏洩", "流出", "사기", "위반"]):
-            stamp_label = "VIOLATION_FOUND" if mkt not in ("JP", "JA") else "違反確認 // BREACH"
+        if any(w in narr_l for w in ["reject", "rejected", "denied", "dismissed", "却下", "拒否", "기각", "bác bỏ", "từ chối"]):
+            stamp_label = "却下 // REJECTED" if mkt in ("JP", "JA") else ("BÁC BỎ" if mkt in ("VN", "VI") else "REJECTED")
+        elif any(w in narr_l for w in ["stay", "stayed", "bankruptcy", "insolvency", "freeze", "破産", "凍結", "phá sản", "đóng băng"]):
+            stamp_label = "ĐÓNG BĂNG" if mkt in ("VN", "VI") else "STAYED"
+        elif any(w in narr_l for w in ["fraud", "gian lận", "sai phạm", "不正", "違反", "漏洩", "流出", "사기", "위반"]):
+            stamp_label = "違反確認 // BREACH" if mkt in ("JP", "JA") else ("PHÁT HIỆN SAI PHẠM" if mkt in ("VN", "VI") else "VIOLATION_FOUND")
         elif any(w in narr_l for w in ["confidential", "mật", "極秘", "機密", "비밀", "未回答", "記録なし"]):
-            stamp_label = "REDACTED" if mkt not in ("JP", "JA") else "極秘 // UNDISCLOSED"
+            stamp_label = "極秘 // UNDISCLOSED" if mkt in ("JP", "JA") else ("MẬT // CHE GIẤU" if mkt in ("VN", "VI") else "REDACTED")
         else:
-            stamp_label = "AUDIT_FINDING" if mkt not in ("JP", "JA") else "監査証拠 // EXHIBIT"
+            stamp_label = "監査証拠 // EXHIBIT" if mkt in ("JP", "JA") else ("BẰNG CHỨNG KIỂM TOÁN" if mkt in ("VN", "VI") else "AUDIT_FINDING")
         linked_secondary.append({
             "id": f"stamp_{idx}",
             "type": "stamp",
@@ -853,7 +853,8 @@ def generate_cinematography_scene_data(
         stat_val_extracted = f"{prefix_sym}{m_num.group(2)}{unit_str}"
         stat_lbl_extracted = (
             "重要検証データ // VERIFIED METRIC" if mkt in ("JP", "JA") else
-            ("핵심 검증 지표 // VERIFIED METRIC" if mkt in ("KR", "KO") else "VERIFIED FORENSIC METRIC")
+            ("핵심 검증 지표 // VERIFIED METRIC" if mkt in ("KR", "KO") else
+             ("CHỈ SỐ ĐÃ XÁC MINH" if mkt in ("VN", "VI") else "VERIFIED FORENSIC METRIC"))
         )
         if beat_idx in (1, 3, 4):
             linked_secondary.append({

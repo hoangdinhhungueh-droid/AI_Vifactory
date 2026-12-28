@@ -200,6 +200,7 @@ def _fetch_native_wiki_extract(subject: str, market: str) -> str:
     lang_map = {
         "JP": "ja", "JA": "ja",
         "KR": "ko", "KO": "ko",
+        "VN": "vi", "VI": "vi", "VIETNAM": "vi",
         "EN": "en", "US": "en", "GB": "en", "AU": "en", "CA": "en", "DE": "de", "NZ": "en"
     }
     lang = lang_map.get(market.upper(), "en")

@@ -84,7 +84,8 @@ SOURCE = [
 _NUM_SUFFIXES_KR = r"(?:%|퍼센트|프로|원|달러|위안|엔|조|억|만|천|백|건|명|인|회|차|곳|개|배|단계|대|호|층|채|년|월|일|시|분|초|톤|kg|km|평)"
 _NUM_SUFFIXES_JP = r"(?:%|パーセント|割|円|ドル|元|ウォン|兆|億|万|千|件|名|人|回|箇所|カ所|か所|個|倍|段階|台|戸|階|棟|社|年|月|日|時|分|秒|トン|kg|km)"
 _NUM_SUFFIXES_EN = r"(?:%|percent|billion|million|trillion|hundred|thousand|years?|employees?|days?|months?|hours?|minutes?|seconds?|B|M|T|k)"
-NUM = rf"(?:[\$₩¥￥€£]\s?\d[\d,\.]*|\d[\d,\.]*\s*(?:{_NUM_SUFFIXES_KR}|{_NUM_SUFFIXES_JP}|{_NUM_SUFFIXES_EN})|(?<!\w)\d[\d,\.]+(?!\w)|\d+(?=[가-힣ぁ-んァ-ヶー一-龠])|(?<=[가-힣ぁ-んァ-ヶー一-龠])\d+|\b(?:1[89]|20)\d{2}\b)"
+_NUM_SUFFIXES_VN = r"(?:tỷ|triệu|nghìn|ngàn|đồng|VNĐ|năm|tháng|ngày|giờ|người|vụ|lần)"
+NUM = rf"(?:[\$₩¥￥€£]\s?\d[\d,\.]*|\d[\d,\.]*\s*(?:{_NUM_SUFFIXES_KR}|{_NUM_SUFFIXES_JP}|{_NUM_SUFFIXES_EN}|{_NUM_SUFFIXES_VN})|(?<!\w)\d[\d,\.]+(?!\w)|\d+(?=[가-힣ぁ-んァ-ヶー一-龠])|(?<=[가-힣ぁ-んァ-ヶー一-龠])\d+|\b(?:1[89]|20)\d{{2}}\b)"
 
 # --- act cue vocabularies (v3: each act must speak its own language) --------
 ACT_CUES = {
@@ -95,6 +96,7 @@ ACT_CUES = {
         r"？",
         r"충격", r"의문", r"붕괴", r"위험", r"모순", r"참사", r"폭락", r"적발", r"제재", r"미납", r"사기", r"비상", r"직면", r"shock", r"hook", r"조회수", r"질문", r"오염", r"추측",
         r"衝撃", r"崩壊", r"消失", r"最初", r"最悪", r"なぜ", r"危機", r"矛盾", r"事件", r"破綻", r"急落", r"赤字", r"倒産",
+        r"(?i)chấn động", r"(?i)sụp đổ", r"(?i)phá sản", r"(?i)nghịch lý", r"(?i)bất thường", r"(?i)lừa đảo", r"(?i)khủng hoảng",
     ],
     "act2_build": [
         r"(?i)narrative", r"(?i)headline", r"(?i)myth", r"(?i)believed", r"(?i)claimed", r"(?i)official story", r"(?i)misdirection", r"(?i)red herring", r"(?i)surface", r"truyền thông", r"lầm tưởng", r"giả thuyết", r"ngộ nhận", r"겉모습", r"보도", r"언론", r"오해", r"통념", r"헤드라인", r"공식", r"발표", r"홍보", r"주장", r"서사", r"착시", r"미끼", r"オフィシャル", r"報道", r"誤解", r"神話", r"公式見解", r"見せかけ", r"広報", r"主張",

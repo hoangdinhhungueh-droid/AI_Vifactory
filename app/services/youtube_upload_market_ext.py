@@ -84,6 +84,17 @@ def upload_from_payload_market(market, episode_dir,
     """
     _load_env()
     m = (market or "en").lower().strip()
+    if m in ("vi", "vietnam", "vietnamese"):
+        m = "vn"
+
+    if m == "vn" and os.getenv("VF_ALLOW_VN_YOUTUBE_UPLOAD", "").strip() != "1":
+        logger.info("[S8][VN] Blocking auto YouTube upload: VN is preview-only by policy (%s).", episode_dir)
+        return {
+            "upload_blocked": True,
+            "reason": "vn_preview_only_no_auto_upload",
+            "market": "VN",
+            "episode_dir": episode_dir,
+        }
 
     with open(os.path.join(episode_dir, payload_file)) as f:
         payload = json.load(f)

@@ -230,6 +230,8 @@ def fetch_live_news_rss_chunks(query: str, market: str = "EN", limit: int = 10) 
             "JP": ("ja", "JP"),
             "KO": ("ko", "KR"),
             "KR": ("ko", "KR"),
+            "VI": ("vi", "VN"),
+            "VN": ("vi", "VN"),
         }
         hl, gl = hl_gl_map.get(m_up, ("en-US", "US"))
         
@@ -404,6 +406,8 @@ def run_grounding_research(
         query_text += " Search authoritative Japanese and international news and official records."
     elif market.upper() == "KR":
         query_text += " Search authoritative Korean and international news and official records."
+    elif market.upper() in ("VN", "VI"):
+        query_text += " Search authoritative Vietnamese and international news and official records."
     else:
         query_text += " Search live web news and official records, then return the JSON factual extraction."
 

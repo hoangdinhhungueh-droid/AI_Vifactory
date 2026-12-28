@@ -134,6 +134,14 @@ def _build_dynamic_chapters(
             f"{_fmt(t_act4)} - 결정적 물증과 진실의 폭로",
             f"{_fmt(t_act5)} - 사회적 파문과 현대적 경고",
         ]
+    elif m in ("VN", "VI"):
+        return [
+            f"{_fmt(t_act1)} - {kw[:32]}: Ngòi nổ và những nghi vấn đầu tiên",
+            f"{_fmt(t_act2)} - Vì sao xảy ra｜Cấu trúc che giấu phía sau",
+            f"{_fmt(t_act3)} - Điểm mù thể chế và dấu vết giấy tờ",
+            f"{_fmt(t_act4)} - Bằng chứng quyết định và sự thật lộ diện",
+            f"{_fmt(t_act5)} - Hệ lụy dây chuyền và lời cảnh tỉnh hôm nay",
+        ]
     else:  # Default EN and others
         return [
             f"{_fmt(t_act1)} - {kw[:35]}: The Catalyst & Initial Suspicions",
@@ -149,17 +157,22 @@ def sanitize_chapter_label(label: str, market_code: str = "EN") -> str:
     jp_banned = r'(起訴状記録|起訴事実認定|刑事摘発|司法審査|起訴|刑事|摘発|容疑者)'
     kr_banned = r'(기소장|공소장|형사\s*적발|사법\s*심사|기소|형사|적발|용의자|검찰)'
     en_banned = r'(GRAND JURY|INDICTMENT|PROSECUTOR|CRIMINAL)'
+    vn_banned = r'(?i)(khởi tố|truy tố|cáo trạng|tội phạm hình sự|nghi phạm)'
 
     # Japanese keywords -> 検査・行政指導
     res = re.sub(jp_banned, '検査・行政指導', label)
     # Korean keywords -> 행정 조사
     res = re.sub(kr_banned, '행정 조사', res)
-    # English keywords -> REGULATORY INQUIRY (or market native if chapter is in CJK)
+    # Vietnamese keywords -> thanh tra xác minh
+    res = re.sub(vn_banned, 'thanh tra xác minh', res)
+    # English keywords -> REGULATORY INQUIRY (or market native if chapter is in CJK/VN)
     m_code = (market_code or "EN").upper()
     if m_code in ("JP", "JA") and re.search(r'[\u3040-\u30ff\u4e00-\u9fff]', res):
         res = re.sub(en_banned, '検査・行政指導', res, flags=re.IGNORECASE)
     elif m_code in ("KR", "KO") and re.search(r'[\uac00-\ud7a3]', res):
         res = re.sub(en_banned, '행정 조사', res, flags=re.IGNORECASE)
+    elif m_code in ("VN", "VI"):
+        res = re.sub(en_banned, 'thanh tra xác minh', res, flags=re.IGNORECASE)
     else:
         res = re.sub(en_banned, 'REGULATORY INQUIRY', res, flags=re.IGNORECASE)
     return res
@@ -739,6 +752,12 @@ def forge_seo_package(
                     f"{kw}에 관한 최초 보도가 나왔을 때, 공식 발표에 의문을 제기한 사람은 거의 없었습니다. "
                     f"그러나 내부 기록을 추적한 결과, 공식 결론과 정면으로 배치되는 결정적인 증거 이상징후가 드러났습니다. "
                     f"본 탐사 다큐멘터리는 은폐된 동기와 추적된 기록, 그리고 모든 것을 재평가하게 만드는 구조적 진실을 파헤칩니다."
+                )
+            elif m_up in ("VN", "VI"):
+                hook_60s = (
+                    f"Khi những thông tin đầu tiên về {kw} xuất hiện, gần như không ai nghi ngờ bản thông báo chính thức. "
+                    f"Thế nhưng sâu bên trong hồ sơ và số liệu kiểm toán, một điểm bất thường nghiêm trọng đã lộ ra, trái ngược hoàn toàn với kết luận công khai. "
+                    f"Tập điều tra này sẽ lần theo dấu vết giấy tờ, cơ chế che giấu và sự thật hệ thống phía sau câu chuyện."
                 )
             else:
                 hook_60s = (

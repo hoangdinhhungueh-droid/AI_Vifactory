@@ -23,10 +23,10 @@ from core.paths import resolve_raw_pool_dir
 logger = logging.getLogger(__name__)
 RAW_POOL_DIR = str(resolve_raw_pool_dir())
 
-LOCALE = {"US": ("en", "US"), "EN": ("en", "US"), "JP": ("ja", "JP"), "KR": ("ko", "KR")}
-AC_HL_GL = {"US": ("en", "US"), "EN": ("en", "US"), "JP": ("ja", "JP"), "KR": ("ko", "KR"), "GB": ("en", "GB"), "AU": ("en", "AU"), "CA": ("en", "CA"), "DE": ("de", "DE"), "NZ": ("en", "NZ")}
-WIKI_PROJECT = {"US": "en", "JP": "ja", "KR": "ko"}
-WIKI_LANG = {"US": "en", "JP": "ja", "KR": "ko"}
+LOCALE = {"US": ("en", "US"), "EN": ("en", "US"), "JP": ("ja", "JP"), "KR": ("ko", "KR"), "VN": ("vi", "VN"), "VI": ("vi", "VN")}
+AC_HL_GL = {"US": ("en", "US"), "EN": ("en", "US"), "JP": ("ja", "JP"), "KR": ("ko", "KR"), "VN": ("vi", "VN"), "VI": ("vi", "VN"), "GB": ("en", "GB"), "AU": ("en", "AU"), "CA": ("en", "CA"), "DE": ("de", "DE"), "NZ": ("en", "NZ")}
+WIKI_PROJECT = {"US": "en", "JP": "ja", "KR": "ko", "VN": "vi"}
+WIKI_LANG = {"US": "en", "JP": "ja", "KR": "ko", "VN": "vi"}
 
 GENERIC_SUBJECTS = {
     "corporate", "the corporate", "company", "the company", "business",
@@ -44,7 +44,12 @@ SEED_TITLES_KR = [
     "대우그룹", "삼풍백화점", "신창원", "유영철",
     "삼성그룹", "조두순", "외환위기",
 ]
-SEED_TITLES_LOCAL = {"JP": SEED_TITLES_JP, "KR": SEED_TITLES_KR}
+SEED_TITLES_VN = [
+    "khủng hoảng tài chính", "mô hình đa cấp", "rửa tiền", "lừa đảo đầu tư",
+    "thao túng tâm lý", "phá sản doanh nghiệp", "gian lận kế toán",
+    "chuỗi cung ứng toàn cầu", "bẫy trái phiếu", "nợ xấu ngân hàng",
+]
+SEED_TITLES_LOCAL = {"JP": SEED_TITLES_JP, "KR": SEED_TITLES_KR, "VN": SEED_TITLES_VN}
 
 TECHNICAL_ARTIFACT_PATTERNS = [
     re.compile(r'https?://\S+', re.I),

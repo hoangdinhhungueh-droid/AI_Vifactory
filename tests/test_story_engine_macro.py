@@ -127,13 +127,12 @@ def test_canonical_topic_precedence_all_branches():
 
 
 def test_load_task_metadata_market_fail_fast():
-    """Test that load_task_metadata enforces fail-fast on forbidden markets."""
-    # Forbidden markets in task_id prefix raise ValueError immediately
-    with pytest.raises(ValueError, match="Unsupported market"):
-        load_task_metadata("VI_EP0001_oakland_deal")
+    """Test that load_task_metadata accepts canonical markets (EN, JP, KR, VN) and normalizes VI->VN."""
+    meta_vi = load_task_metadata("VI_EP0001_oakland_deal")
+    assert meta_vi["market"] == "VN"
 
-    with pytest.raises(ValueError, match="Unsupported market"):
-        load_task_metadata("VN_EP0002_hcmc_metro")
+    meta_vn = load_task_metadata("VN_EP0002_hcmc_metro")
+    assert meta_vn["market"] == "VN"
 
     # Canonical markets succeed and populate market correctly
     meta_en = load_task_metadata("EN_EP0008_oakland_plan_rejected")
@@ -187,20 +186,24 @@ def test_reconcile_spoken_script_exact_strings():
 
 
 def test_validate_market_supported_fail_fast():
-    """Test market normalization and fail-fast validation."""
-    # Forbidden markets raise ValueError
-    for bad in ["VN", "VI", "vn", "vi", "DE", "FR", "CN", "RU"]:
+    """Test market normalization and fail-fast validation (EN, JP, KR, VN)."""
+    # Unsupported markets still raise ValueError
+    for bad in ["DE", "FR", "CN", "RU"]:
         with pytest.raises(ValueError, match="Unsupported market"):
             validate_market_supported(bad)
 
-    # Canonical markets succeed and normalize
+    # Canonical markets succeed and normalize (including VN/VI on-demand market)
     assert validate_market_supported("EN") == "EN"
     assert validate_market_supported("en") == "EN"
     assert validate_market_supported("JP") == "JP"
     assert validate_market_supported("JA") == "JP"
     assert validate_market_supported("KR") == "KR"
     assert validate_market_supported("KO") == "KR"
-    assert SUPPORTED_MARKETS == frozenset({"EN", "JP", "KR"})
+    assert validate_market_supported("VN") == "VN"
+    assert validate_market_supported("VI") == "VN"
+    assert validate_market_supported("vn") == "VN"
+    assert validate_market_supported("vi") == "VN"
+    assert SUPPORTED_MARKETS == frozenset({"EN", "JP", "KR", "VN"})
 
 
 def test_auditor_dynamic_utc_date_derivation():

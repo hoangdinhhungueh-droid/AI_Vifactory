@@ -96,3 +96,30 @@ def test_clean_temporary_files_safe():
     assert "cleaned_tmp_files" in res
     assert "cleaned_stale_locks" in res
     assert "errors" in res
+
+
+def test_vn_market_is_manual_only_and_never_scheduled():
+    """VN must NEVER appear in automated weekly schedules and is strictly preview-only."""
+    from app.services.market_scheduler import (
+        AUTO_SCHEDULED_MARKETS,
+        MANUAL_ONLY_MARKETS,
+        PREVIEW_ONLY_MARKETS,
+        is_manual_only_market,
+        is_preview_only_market,
+        normalize_market_code,
+    )
+
+    assert "VN" not in WEEKLY_MARKET_SCHEDULE.values()
+    assert set(AUTO_SCHEDULED_MARKETS) == {"EN", "KR", "JP"}
+    assert "VN" in MANUAL_ONLY_MARKETS
+    assert "VN" in PREVIEW_ONLY_MARKETS
+    assert normalize_market_code("vi") == "VN"
+    assert normalize_market_code("vietnam") == "VN"
+    assert is_manual_only_market("VN") is True
+    assert is_manual_only_market("vi") is True
+    assert is_manual_only_market("EN") is False
+    assert is_preview_only_market("VN") is True
+    assert is_preview_only_market("KR") is False
+    info = get_market_schedule_info(datetime(2026, 9, 7, 10, 0, 0))
+    assert "VN" in info["manual_only_markets"]
+    assert "VN" not in info["auto_markets"]

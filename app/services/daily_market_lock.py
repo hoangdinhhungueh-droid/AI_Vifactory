@@ -47,7 +47,7 @@ MIN_PRODUCTION_HOUR_VN = 6    # 06:00 AM VN minimum production hour
 
 
 def _validate_market(market: Any) -> str:
-    """Validate and normalize market identifier; normalize JA->JP and KO->KR aliases; reject non-string, empty, or whitespace."""
+    """Validate and normalize market identifier; normalize JA->JP, KO->KR, VI/VIETNAM/VIETNAMESE->VN aliases; reject non-string, empty, or whitespace."""
     if not market or not isinstance(market, str) or not market.strip():
         raise ValueError(f"Market identifier must be a non-empty string, got: {market!r}")
     m = market.strip().upper()
@@ -55,6 +55,8 @@ def _validate_market(market: Any) -> str:
         return "JP"
     if m == "KO":
         return "KR"
+    if m in ("VI", "VIETNAM", "VIETNAMESE"):
+        return "VN"
     return m
 
 

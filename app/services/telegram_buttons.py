@@ -333,6 +333,8 @@ async def send_gate3_card(episode_id: str, video_id: str, title_a: str, title_b:
             market = "jp"
         elif ep_lower.startswith("kr_") or ep_lower.startswith("kr-"):
             market = "kr"
+        elif ep_lower.startswith("vn_") or ep_lower.startswith("vn-") or ep_lower.startswith("vi_") or ep_lower.startswith("vi-"):
+            market = "vn"
         else:
             market = "en"
 
@@ -898,3 +900,32 @@ def send_hg5_youtube_published(
         [("🌐 Mở Web Studio", None, "https://studio.vifactory.com/studio")],
     ]
     return send_telegram_broadcast(text, buttons=buttons)
+
+
+def send_vn_scan_card(studio_url: str = "https://studio.vifactory.com/studio") -> Optional[int]:
+    """Send interactive Telegram card for On-Demand / Manual-Only VN market scanning.
+    VN never executes in weekly automated schedules and never auto-uploads to YouTube.
+    """
+    safe_studio = html.escape(str(studio_url or "https://studio.vifactory.com/studio"))
+    lines = [
+        "🇻🇳 <b>[QUÉT THỦ CÔNG THỊ TRƯỜNG VN — ON-DEMAND]</b>",
+        "<i>Chế độ thử nghiệm tiếng Việt để đánh giá &amp; tinh chỉnh 3 thị trường chính (EN / KR / JP).</i>",
+        "",
+        "• <b>Lịch tuần tự động:</b> <code>TẮT</code> (chỉ chạy khi bạn chọn nút bên dưới hoặc gọi <code>/scan_vn</code>).",
+        "• <b>Upload YouTube tự động:</b> <code>CHẶN (Preview-Only)</code>.",
+        "• <b>Đánh giá chung:</b> Toàn bộ artifact &amp; <code>final.mp4</code> lưu chuẩn trong <code>episodes/VN_EP*/</code> để bạn &amp; Agent xem qua Studio Review Bundle.",
+        f"• <b>Studio:</b> <a href=\"{safe_studio}\">{safe_studio}</a>",
+    ]
+    buttons = [
+        [
+            ("🔍 Quét Đề Tài VN (Discovery)", "scan_vn:discover"),
+            ("🎬 Quét & Sản Xuất VN (Preview)", "scan_vn:produce"),
+        ],
+        [
+            ("📊 Danh Sách Tập VN Để Đánh Giá", "scan_vn:list"),
+        ],
+        [
+            ("🌐 Mở Web Studio", None, studio_url),
+        ],
+    ]
+    return send_telegram_broadcast("\n".join(lines), buttons=buttons)

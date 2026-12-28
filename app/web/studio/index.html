@@ -250,6 +250,42 @@
 
           <article class="card">
             <div class="card-head">
+              <h2 class="card-title">Quét Trend Thủ Công (VN On-Demand)</h2>
+              <span class="badge badge-warn">Manual-Only &middot; Preview (Không tự Upload YT)</span>
+            </div>
+            <form id="manual-scan-form" class="studio-form">
+              <div class="form-row-2">
+                <div class="field-group">
+                  <label class="field-label" for="scan-market">Thị Trường Quét</label>
+                  <select id="scan-market" class="input-control">
+                    <option value="VN" selected>VN — Việt Nam (Thủ công / Đánh giá)</option>
+                    <option value="KR">KR — Hàn Quốc</option>
+                    <option value="EN">EN — Quốc Tế (English)</option>
+                    <option value="JA">JA — Nhật Bản</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="scan-mode">Chế Độ Quét</label>
+                  <select id="scan-mode" class="input-control">
+                    <option value="discover" selected>Chỉ quét đề tài (Discovery)</option>
+                    <option value="produce">Quét &amp; sản xuất bản Preview (MP4)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="scan-custom-term">Từ Khóa Gợi Ý (Tùy chọn — bỏ trống để quét tự động từ RSS/Trends)</label>
+                <input id="scan-custom-term" class="input-control" type="text" placeholder="Bỏ trống để quét trend live Việt Nam..." />
+              </div>
+              <div class="form-actions">
+                <button id="btn-run-manual-scan" class="btn btn-primary" type="submit">Chạy Quét Thủ Công</button>
+                <button id="btn-send-vn-tg-card" class="btn btn-secondary" type="button">Gửi Thẻ Quét VN Lên Telegram</button>
+                <span id="scan-feedback" class="form-feedback" role="status" aria-live="polite"></span>
+              </div>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
               <h2 class="card-title">Cấu Trúc Kịch Bản 5 Beat (S03 Script)</h2>
               <span id="script-stats-badge" class="badge badge-neutral">--</span>
             </div>
@@ -298,6 +334,8 @@
               <div class="card-head">
                 <h2 class="card-title">Video Thành Phẩm (10_render/final.mp4)</h2>
                 <div class="inline-actions">
+                  <span id="render-preview-badge" class="badge badge-warn" hidden>VN Preview-Only</span>
+                  <a id="link-review-bundle" class="btn btn-secondary btn-compact" href="#" target="_blank" rel="noopener" hidden>Hồ Sơ Đánh Giá (Agent)</a>
                   <a id="link-master-sheet" class="btn btn-secondary btn-compact" href="#" target="_blank" rel="noopener" hidden>Mở Master Sheet</a>
                   <a id="link-download-mp4" class="btn btn-primary btn-compact" href="#" download hidden>Tải Final MP4</a>
                 </div>

@@ -99,3 +99,11 @@
 ## Legacy Quarantined Engines (`FT-201` / `FT-203` / `FT-204` / `FT-206` / `FT-207`)
 - **Trạng thái**: `QUARANTINED_LEGACY`
 - **Ghi chú**: Đã bị bỏ qua hoàn toàn trong luồng `prod` (`PAPERTRAILS_VOICE_FIRST_STAGES`). Các hàm helper cũ trong `stages/s05_director_plan.py` và `stages/s10_render.py` chỉ giữ lại cho bộ kiểm thử `e2e_min` / tương thích ngược unit test cho tới khi dọn bỏ hoàn toàn.
+
+---
+
+### [FT-501] On-Demand Manual-Only `VN` Market Preview & Agent Review Bundle
+- **Trạng thái**: `ACTIVE` (`MANUAL_ONLY`, `PREVIEW_ONLY_NO_AUTO_UPLOAD`)
+- **File Code**: `app/services/market_scheduler.py`, `app/services/daily_market_lock.py`, `app/services/trend_engine_b1.py`, `app/services/trend_free_signals.py`, `app/services/competitor_recon_b15.py`, `app/services/grounding_layer_b15.py`, `app/services/hhtech_reasoner.py`, `app/services/story_engine_b2.py`, `app/services/story_gate.py`, `app/services/text_metrics.py`, `app/services/prompt_forge.py`, `app/services/jurisdiction_router.py`, `app/services/editorial_briefing_generator.py`, `app/services/unified_vox_director.py`, `app/services/vox_automated_director.py`, `app/services/seo_package_forge.py`, `stages/s05_director_plan.py`, `stages/s09_voice_tts.py`, `app/services/youtube_upload.py`, `app/services/youtube_upload_market_ext.py`, `app/services/telegram_buttons.py`, `app/services/telegram_actions.py`, `app/services/telegram_poller.py`, `app/routes/studio.py`, `app/web/studio/index.html`, `app/web/studio/studio.js`
+- **Hàm/Service**: `send_vn_scan_card`, `_spawn_manual_vn_scan`, `studio_trigger_manual_scan`, `studio_list_review_episodes`, `studio_episode_review_bundle`
+- **Logic cốt lõi**: Kích hoạt đầy đủ tiếng Việt (`vi`/`VN`) trên toàn pipeline để đánh giá & tinh chỉnh 3 thị trường chính (`EN`, `KR`, `JP`). Không chạy cron tự động, chặn tự upload YouTube, tách biệt khỏi `cross_channel_promoter.py`, có thẻ Telegram tương tác (`/scan_vn`), nút quét trên Web Studio, và Review Bundle JSON cho Agent kiểm định.

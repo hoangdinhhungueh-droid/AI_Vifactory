@@ -19,6 +19,7 @@
 | `[FT-402]` | `run_dispatcher` + `audit_hg3_stills` | `scripts/flow_image_dispatcher.py`, `app/services/hg3_visual_audit.py` | `stages/s07_image_gen.py` | `--preset papercut_stopmotion` tự sinh & duyệt ảnh 16:9 Flow Nano Banana 2 | `python -m orchestrator.run_pipeline --preset papercut_stopmotion --only s07_image_gen` |
 | `[FT-403]` | `_run_papercut_flow_video_stage` -> `flow_video_dispatcher.py` | `scripts/flow_video_dispatcher.py` | `stages/s08_video_gen.py` | `--preset papercut_stopmotion` ở chế độ `prod` live | `python -m orchestrator.run_pipeline --preset papercut_stopmotion --only s08_video_gen` |
 | `[FT-404]` | `assemble_papercut_stopmotion_video` (`Blink`, `60% Vignette`, `EBU R128`) | `app/services/papercut_assembler.py` | `stages/s10_render.py` | Phát hiện `papercut_plan.json` / preset `papercut_stopmotion` | `python -m orchestrator.run_pipeline --preset papercut_stopmotion --only s10_render` |
+| `[FT-501]` | `studio_trigger_manual_scan`, `studio_send_vn_scan_telegram_card`, `studio_list_review_episodes`, `studio_episode_review_bundle`, `send_vn_scan_card` | `app/routes/studio.py`, `app/services/telegram_buttons.py`, `app/services/telegram_actions.py`, `app/services/telegram_poller.py` | Web Studio UI (`/studio`), Telegram Bot (`/scan_vn`), CLI | Chỉ chạy thủ công theo yêu cầu User (không cron) | `python scripts/run_trend_pipeline.py --market VN --no-produce` |
 
 ---
 

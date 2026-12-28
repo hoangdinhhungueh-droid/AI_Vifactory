@@ -29,6 +29,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.services.market_scheduler import (
+    AUTO_SCHEDULED_MARKETS,
+    MANUAL_ONLY_MARKETS,
+    PREVIEW_ONLY_MARKETS,
+    is_manual_only_market,
+    is_preview_only_market,
+    normalize_market_code,
+)
 from app.services.preset_loader import list_available_presets, load_preset
 from core.config import (
     CANONICAL_DISABLED_FLOW_ACCOUNTS,
@@ -531,6 +539,15 @@ class AuthLoginRequest(BaseModel):
     token: str = Field(..., min_length=1, max_length=512)
 
 
+class ManualScanRequest(BaseModel):
+    market: str = Field(default="VN", pattern=r"^(VN|VI|KR|EN|JA|JP)$")
+    mode: str = Field(default="discover", pattern=r"^(discover|produce)$")
+    preset: str = Field(default="papercut_stopmotion", min_length=2, max_length=80)
+    custom_term: Optional[str] = Field(default=None, max_length=200)
+    max_candidates: int = Field(default=15, ge=1, le=50)
+    dry_run: bool = False
+
+
 def _slugify_keyword(keyword: str) -> str:
     ascii_part = re.sub(r"[^a-z0-9]+", "_", keyword.lower()).strip("_")
     if len(ascii_part) >= 4:
@@ -743,6 +760,11 @@ def studio_overview() -> Dict[str, Any]:
         "episodes_dir": str(ep_root),
         "presets": presets_data,
         "markets": ["KR", "EN", "JA", "VN"],
+        "market_policies": {
+            "auto_scheduled": list(AUTO_SCHEDULED_MARKETS),
+            "manual_only": list(MANUAL_ONLY_MARKETS),
+            "preview_only_no_upload": list(PREVIEW_ONLY_MARKETS),
+        },
         "flow_fleet": {
             "active_count": len(CANONICAL_FLOW_PRIORITY_ORDER),
             "disabled_count": len(CANONICAL_DISABLED_FLOW_ACCOUNTS),
@@ -756,18 +778,25 @@ def studio_overview() -> Dict[str, Any]:
 
 
 @router.get("/api/studio/episodes", dependencies=[Depends(_verify_studio_auth)])
-def studio_list_episodes() -> Dict[str, Any]:
+def studio_list_episodes(market: Optional[str] = None) -> Dict[str, Any]:
     ep_root = _resolve_episodes_root()
+    mkt_filter = normalize_market_code(market) if market and market.strip().upper() != "ALL" else None
     items: List[Dict[str, Any]] = []
     if ep_root.exists():
         for child in ep_root.iterdir():
             if not child.is_dir() or child.name.startswith((".", "_")):
                 continue
             summary = _build_episode_summary(child)
-            if summary is not None:
-                items.append(summary)
+            if summary is None:
+                continue
+            ep_mkt = normalize_market_code(str(summary.get("market") or ""))
+            if mkt_filter and ep_mkt != mkt_filter:
+                continue
+            summary["is_manual_only"] = is_manual_only_market(ep_mkt)
+            summary["is_preview_only"] = is_preview_only_market(ep_mkt)
+            items.append(summary)
     items.sort(key=lambda x: str(x.get("updated_at") or ""), reverse=True)
-    return {"episodes": items, "count": len(items)}
+    return {"episodes": items, "count": len(items), "market_filter": mkt_filter or "ALL"}
 
 
 @router.get("/api/studio/episodes/{run_id}", dependencies=[Depends(_verify_studio_auth)])
@@ -1164,3 +1193,172 @@ def studio_push_gate_telegram(run_id: str, gate_id: str) -> Dict[str, Any]:
 
     msg_id = send_gate_card_to_telegram(ep_dir=ep_dir, run_id=run_id, gate_id=gate_key)
     return {"run_id": run_id, "gate_id": gate_key, "sent": bool(msg_id), "telegram_message_id": msg_id}
+
+
+@router.post("/api/studio/scans", dependencies=[Depends(_verify_studio_auth)])
+def studio_trigger_manual_scan(req: ManualScanRequest) -> Dict[str, Any]:
+    """Triggers an on-demand trend scan job (e.g., manual-only VN preview market)."""
+    available = set(list_available_presets(REPO_ROOT))
+    if req.preset not in available:
+        raise HTTPException(status_code=400, detail=f"Unknown preset: {req.preset}")
+
+    mkt = normalize_market_code(req.market)
+    ep_root = _resolve_episodes_root()
+    cmd = [
+        sys.executable,
+        "scripts/run_trend_pipeline.py",
+        "--market",
+        mkt,
+        "--force",
+        "--preset",
+        req.preset,
+        "--max-candidates",
+        str(req.max_candidates),
+    ]
+    if req.mode == "discover":
+        cmd.append("--no-produce")
+    if req.custom_term and req.custom_term.strip():
+        cmd.extend(["--term", req.custom_term.strip()])
+    if req.dry_run:
+        cmd.append("--dry-run")
+
+    scan_run_id = f"SCAN_{mkt}_{req.mode.upper()}"
+    return _launch_pipeline_job(
+        cmd=cmd,
+        run_id=scan_run_id,
+        label=f"Manual Scan {mkt} ({req.mode})",
+        ep_root=ep_root,
+    )
+
+
+@router.post("/api/studio/scans/telegram-card", dependencies=[Depends(_verify_studio_auth)])
+def studio_send_vn_scan_telegram_card() -> Dict[str, Any]:
+    """Pushes the interactive On-Demand VN Scan Card to Telegram."""
+    from app.services.telegram_buttons import send_vn_scan_card
+
+    msg_id = send_vn_scan_card()
+    return {"sent": bool(msg_id), "telegram_message_id": msg_id, "market": "VN", "manual_only": True}
+
+
+@router.get("/api/studio/reviews", dependencies=[Depends(_verify_studio_auth)])
+def studio_list_review_episodes(market: Optional[str] = None) -> Dict[str, Any]:
+    """Agent-friendly index of episodes available for inspection and cross-market evaluation."""
+    ep_root = _resolve_episodes_root()
+    mkt_filter = normalize_market_code(market) if market and market.strip().upper() != "ALL" else None
+    reviews: List[Dict[str, Any]] = []
+    if ep_root.exists():
+        for child in ep_root.iterdir():
+            if not child.is_dir() or child.name.startswith((".", "_")):
+                continue
+            summary = _build_episode_summary(child)
+            if summary is None:
+                continue
+            ep_mkt = normalize_market_code(str(summary.get("market") or ""))
+            if mkt_filter and ep_mkt != mkt_filter:
+                continue
+            run_id = summary["run_id"]
+            final_mp4 = child / "10_render" / "final.mp4"
+            reviews.append({
+                "run_id": run_id,
+                "title": summary.get("title"),
+                "market": ep_mkt,
+                "preset": summary.get("preset"),
+                "is_manual_only": is_manual_only_market(ep_mkt),
+                "is_preview_only": is_preview_only_market(ep_mkt),
+                "episode_dir": str(child.resolve()),
+                "review_bundle_url": f"/api/studio/episodes/{run_id}/review-bundle",
+                "final_mp4_url": _media_url(run_id, child, final_mp4),
+                "has_final_mp4": bool(summary.get("has_final_mp4")),
+                "duration_sec": summary.get("duration_sec"),
+                "scene_count": summary.get("scene_count"),
+                "qc_verdict": summary.get("qc_verdict"),
+                "updated_at": summary.get("updated_at"),
+            })
+    reviews.sort(key=lambda x: str(x.get("updated_at") or ""), reverse=True)
+    return {
+        "reviews": reviews,
+        "count": len(reviews),
+        "market_filter": mkt_filter or "ALL",
+        "benchmark_targets": list(AUTO_SCHEDULED_MARKETS),
+    }
+
+
+@router.get("/api/studio/episodes/{run_id}/review-bundle", dependencies=[Depends(_verify_studio_auth)])
+def studio_episode_review_bundle(run_id: str) -> Dict[str, Any]:
+    """Read-only forensic review packet for operators and agents to inspect an episode end-to-end."""
+    if not _SAFE_RUN_ID_RE.match(run_id):
+        raise HTTPException(status_code=400, detail="Invalid run_id")
+    ep_root = _resolve_episodes_root()
+    ep_dir = (ep_root / run_id).resolve()
+    if not ep_dir.is_relative_to(ep_root) or not ep_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Episode not found")
+
+    detail = studio_episode_detail(run_id)
+    summary = detail["summary"]
+    ep_mkt = normalize_market_code(str(summary.get("market") or ""))
+
+    artifact_specs = [
+        ("run_manifest", "run_manifest.json"),
+        ("s01_ideation", "s01_ideation/artifact.json"),
+        ("s02_research", "s02_research/artifact.json"),
+        ("s03_script", "s03_script/artifact.json"),
+        ("s04_critic_script", "s04_critic_script/artifact.json"),
+        ("papercut_plan", "papercut_plan.json"),
+        ("director_plan", "director_plan.json"),
+        ("voice_narration", "audio/voice_narration.mp3"),
+        ("subtitles_ass", "audio/subtitles.ass"),
+        ("transcript_segments", "audio/transcript_segments.json"),
+        ("chapters", "10_render/chapters.txt"),
+        ("final_mp4", "10_render/final.mp4"),
+        ("master_sheet_html", "master_sheets/master_sheet_scenes.html"),
+        ("master_sheet_png", "master_sheets/master_sheet_scenes.png"),
+        ("s11_qc", "s11_qc/artifact.json"),
+    ]
+    artifacts: Dict[str, Dict[str, Any]] = {}
+    for key, rel in artifact_specs:
+        fp = ep_dir / rel
+        exists = fp.is_file()
+        artifacts[key] = {
+            "rel_path": rel,
+            "disk_path": str(fp.resolve()) if exists else str(fp),
+            "exists": exists,
+            "size_bytes": fp.stat().st_size if exists else 0,
+            "url": _media_url(run_id, ep_dir, fp) if exists else None,
+        }
+
+    return {
+        "run_id": run_id,
+        "market": ep_mkt,
+        "policy": {
+            "is_manual_only": is_manual_only_market(ep_mkt),
+            "is_preview_only": is_preview_only_market(ep_mkt),
+            "auto_youtube_upload": not is_preview_only_market(ep_mkt),
+            "cross_channel_promo_enabled": not is_manual_only_market(ep_mkt),
+        },
+        "episode_dir": str(ep_dir),
+        "summary": summary,
+        "artifacts": artifacts,
+        "script_metrics": {
+            "title": detail["script"].get("title"),
+            "total_words": detail["script"].get("total_words"),
+            "est_duration_s": detail["script"].get("est_duration_s"),
+            "beat_count": len(detail["script"].get("beats") or []),
+        },
+        "subtitles_audit": {
+            "font": detail["subtitles"].get("font"),
+            "has_karaoke_kf": detail["subtitles"].get("has_karaoke_kf"),
+            "cue_count": len(detail["subtitles"].get("cues") or []),
+            "audio_duration_sec": detail["subtitles"].get("audio_duration_sec"),
+            "timing_source": detail["subtitles"].get("timing_source"),
+        },
+        "qc": detail["qc"],
+        "cross_market_benchmark_targets": list(AUTO_SCHEDULED_MARKETS),
+        "evaluation_dimensions": [
+            "hook_strength_0_60s",
+            "narrative_pacing_and_retention",
+            "tts_cadence_and_diacritics_accuracy",
+            "subkara_font_and_sync_0ms",
+            "visual_style_conformance_and_prop_coupling",
+            "audio_loudness_r128_and_sfx_balance",
+        ],
+    }

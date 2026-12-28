@@ -197,6 +197,16 @@ def fetch_specialized_market_rss(market="JP", timeout=12.0):
             "url": f"https://news.google.com/rss/search?q={q_forensic}&hl=ko&gl=KR&ceid=KR:ko",
             "source": "kr_forensic_news"
         })
+    elif m_up in ("VN", "VI"):
+        q_forensic = urllib.parse.quote('when:48h ("phá sản" OR "vỡ nợ" OR "lừa đảo" OR "gian lận" OR "sai phạm" OR "bê bối" OR "thao túng")')
+        feeds.append({
+            "url": f"https://news.google.com/rss/search?q={q_forensic}&hl=vi&gl=VN&ceid=VN:vi",
+            "source": "vn_forensic_news"
+        })
+        feeds.append({
+            "url": "https://vnexpress.net/rss/kinh-doanh.rss",
+            "source": "vnexpress_business"
+        })
     else:  # EN
         q_forensic = urllib.parse.quote("when:48h (bankrupt OR bankruptcy OR fraud OR \"investigation\" OR \"indictment\" OR lawsuit OR collapse)")
         feeds.append({
@@ -252,9 +262,10 @@ def gtrends_discover_trending_searches(market="EN", timeout=15.0, geo=None, coun
     Returns list of trending search term strings (typically ~20-40 per market after
     deduplication). Free, no API key, official pytrends method.
     """
-    if geo and (not market or market not in ["JP", "KR", "EN"]):
-        market = geo.upper()
-    if market not in ["JP", "KR", "EN"]:
+    market = "VN" if (market or "").strip().upper() == "VI" else (market or "").strip().upper()
+    if geo and (not market or market not in ["JP", "KR", "EN", "VN"]):
+        market = "VN" if geo.upper() == "VI" else geo.upper()
+    if market not in ["JP", "KR", "EN", "VN"]:
         return []
     
     # Cache key
@@ -297,6 +308,11 @@ def gtrends_discover_trending_searches(market="EN", timeout=15.0, geo=None, coun
             "ancient mystery", "lost civilization", "archaeological discovery", "prehistoric anomaly", "younger dryas", "megalithic structure", "ancient humans survive",
             # Niche 3: Declassified Military Logistics & Geopolitical Chokepoints (US/EN)
             "military logistics", "declassified strategy", "geopolitical choke point", "straits of malacca", "undersea cables", "supply line collapse", "defense doctrine"
+        ],
+        "VN": [
+            "phá sản", "vỡ nợ", "bê bối", "lừa đảo", "đa cấp", "thao túng", "gian lận", "sai phạm",
+            "đại án kinh tế", "tham ô", "rửa tiền", "trái phiếu", "nợ xấu", "thu hồi sản phẩm",
+            "khủng hoảng", "bán dẫn", "chuỗi cung ứng", "độc quyền", "bẫy tài chính", "tâm lý đám đông"
         ]
     }
     
@@ -305,11 +321,11 @@ def gtrends_discover_trending_searches(market="EN", timeout=15.0, geo=None, coun
         return []
     
     # Map market to pytrends geo
-    geo_map = {"JP": "JP", "KR": "KR", "EN": "US"}
+    geo_map = {"JP": "JP", "KR": "KR", "EN": "US", "VN": "VN"}
     geo = geo_map.get(market)
     
     # Map market to language
-    hl_map = {"JP": "ja", "KR": "ko", "EN": "en"}
+    hl_map = {"JP": "ja", "KR": "ko", "EN": "en", "VN": "vi"}
     hl = hl_map.get(market, "en")
     
     try:

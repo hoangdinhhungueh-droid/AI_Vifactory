@@ -53,13 +53,15 @@ def _resolve_lang(market: str) -> str:
 
 
 def _resolve_ass_font(market: str) -> str:
-    """Selects OS-appropriate CJK or Latin broadcast font for libass karaoke burn-in."""
+    """Selects OS-appropriate CJK, Vietnamese, or Latin broadcast font for libass karaoke burn-in."""
     m = (market or "EN").strip().upper()
     is_windows = os.name == "nt"
     if m in ("KR", "KO"):
         return "Malgun Gothic" if is_windows else "Noto Sans CJK KR"
     if m in ("JA", "JP"):
         return "Yu Gothic" if is_windows else "Noto Sans CJK JP"
+    if m in ("VN", "VI"):
+        return "Arial" if is_windows else "Noto Sans"
     return "Arial"
 
 

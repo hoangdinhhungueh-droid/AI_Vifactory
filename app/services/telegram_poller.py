@@ -112,12 +112,24 @@ async def _handle_callback(cq: dict):
                     if "EN:" in t: prefix = "🇺🇸 EN: "
                     elif "JP:" in t: prefix = "🇯🇵 JP: "
                     elif "KR:" in t: prefix = "🇰🇷 KR: "
+                    elif "VN:" in t: prefix = "🇻🇳 VN: "
                 processing_rows.append([(prefix + "⏳ Đang xử lý...", "processing")])
             else:
                 # Keep other rows unchanged
                 row_items = []
                 for b in row:
                     row_items.append((b.get("text", ""), b.get("callback_data", "")))
+                processing_rows.append(row_items)
+    elif act == "scan_vn":
+        # Preserve the interactive VN On-Demand Scan Card buttons after pressing
+        for row in raw_kb:
+            row_items = []
+            for b in row:
+                if b.get("url"):
+                    continue
+                if b.get("callback_data"):
+                    row_items.append((b.get("text", ""), b.get("callback_data", "")))
+            if row_items:
                 processing_rows.append(row_items)
 
     # Update UI to show processing state
@@ -163,6 +175,7 @@ async def _handle_callback(cq: dict):
                         if "EN:" in t: prefix = "🇺🇸 EN: "
                         elif "JP:" in t: prefix = "🇯🇵 JP: "
                         elif "KR:" in t: prefix = "🇰🇷 KR: "
+                        elif "VN:" in t: prefix = "🇻🇳 VN: "
                     if act in ("apr", "ap"):
                         new_rows.append([(prefix + "Approved ✨", "done")])
                     else:
@@ -172,6 +185,18 @@ async def _handle_callback(cq: dict):
                     for b in row:
                         row_items.append((b.get("text", ""), b.get("callback_data", "")))
                     new_rows.append(row_items)
+    elif act == "scan_vn":
+        # Keep the VN On-Demand Scan Card interactive for repeated manual triggers
+        new_rows = []
+        for row in raw_kb:
+            row_items = []
+            for b in row:
+                if b.get("url"):
+                    continue
+                if b.get("callback_data"):
+                    row_items.append((b.get("text", ""), b.get("callback_data", "")))
+            if row_items:
+                new_rows.append(row_items)
     elif act in ("hg_ok", "hg_no"):
         parts = (arg or "").split(":", 1)
         g_id = parts[0].upper() if parts else "HG"
@@ -187,6 +212,18 @@ async def _handle_callback(cq: dict):
         logger.debug(f"[tg-poll] edit final state notice: {_edit_err}")
 
 
+async def _handle_message(msg: dict):
+    """Handle authorized operator text commands for on-demand VN scanning."""
+    chat_id = str((msg.get("chat", {}) or {}).get("id") or "").strip()
+    expected_chat = str(tb._chat_id() or "").strip()
+    if not expected_chat or chat_id != expected_chat:
+        return
+    text = str(msg.get("text") or "").strip()
+    cmd = text.split()[0].split("@")[0].lower() if text else ""
+    if cmd in ("/scan_vn", "/vn"):
+        await asyncio.to_thread(tb.send_vn_scan_card)
+
+
 async def _loop():
     await _delete_webhook()
     offset = _load_offset()
@@ -196,7 +233,7 @@ async def _loop():
             async with httpx.AsyncClient(timeout=40) as c:
                 r = await c.post(f"{_API}/bot{tb._token()}/getUpdates", json={
                     "offset": offset + 1, "timeout": 25,
-                    "allowed_updates": ["callback_query"]})
+                    "allowed_updates": ["callback_query", "message"]})
             if r.status_code != 200:
                 logger.warning(f"[tg-poll] getUpdates {r.status_code}: {r.text[:150]}")
                 await asyncio.sleep(5)
@@ -206,6 +243,9 @@ async def _loop():
                 cq = upd.get("callback_query")
                 if cq:
                     await _handle_callback(cq)
+                msg = upd.get("message")
+                if msg:
+                    await _handle_message(msg)
             _save_offset(offset)
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[tg-poll] loop error: {e}")

@@ -31,6 +31,46 @@ except Exception:
 
 logger = logging.getLogger("market_scheduler")
 
+AUTO_SCHEDULED_MARKETS: tuple[str, ...] = ("EN", "KR", "JP")
+MANUAL_ONLY_MARKETS: tuple[str, ...] = ("VN",)
+PREVIEW_ONLY_MARKETS: tuple[str, ...] = ("VN",)
+ALL_SUPPORTED_MARKETS: tuple[str, ...] = ("EN", "KR", "JP", "VN")
+
+_MARKET_CODE_ALIASES: Dict[str, str] = {
+    "EN": "EN",
+    "US": "EN",
+    "ENGLISH": "EN",
+    "JA": "JP",
+    "JP": "JP",
+    "JAPAN": "JP",
+    "JAPANESE": "JP",
+    "KO": "KR",
+    "KR": "KR",
+    "KOREA": "KR",
+    "KOREAN": "KR",
+    "VI": "VN",
+    "VN": "VN",
+    "VIETNAM": "VN",
+    "VIETNAMESE": "VN",
+}
+
+
+def normalize_market_code(market: str) -> str:
+    """Normalize market aliases to canonical scheduler codes (EN, KR, JP, VN)."""
+    m = str(market or "").strip().upper()
+    return _MARKET_CODE_ALIASES.get(m, m)
+
+
+def is_manual_only_market(market: str) -> bool:
+    """Return True if market must NEVER run in automated weekly schedules."""
+    return normalize_market_code(market) in MANUAL_ONLY_MARKETS
+
+
+def is_preview_only_market(market: str) -> bool:
+    """Return True if market outputs preview artifacts only (no auto-upload)."""
+    return normalize_market_code(market) in PREVIEW_ONLY_MARKETS
+
+
 # Python date.weekday(): 0=Mon, 1=Tue, 2=Wed, 3=Thu, 4=Fri, 5=Sat, 6=Sun
 WEEKLY_MARKET_SCHEDULE: Dict[int, Optional[str]] = {
     0: "EN",  # Thứ Hai (Monday)
@@ -111,6 +151,8 @@ def get_market_schedule_info(dt: Optional[datetime] = None) -> Dict[str, Any]:
         "day_en": DAY_NAMES_EN.get(weekday, "Unknown"),
         "scheduled_market": scheduled_market,
         "is_production_day": scheduled_market is not None,
+        "auto_markets": list(AUTO_SCHEDULED_MARKETS),
+        "manual_only_markets": list(MANUAL_ONLY_MARKETS),
         "description": (
             f"{DAY_NAMES_VI.get(weekday)} ({DAY_NAMES_EN.get(weekday)}) ➔ "
             f"Kênh {scheduled_market} (1 video duy nhất)"

@@ -36,7 +36,7 @@ def is_cjk_market(market: str) -> bool:
 
 def detect_language(text: str, market: Optional[str] = None) -> str:
     """Detects language flavor based on market code and character distribution.
-    Returns: 'JP', 'KR', 'ZH', or 'EN'.
+    Returns: 'JP', 'KR', 'ZH', 'VN', or 'EN'.
     """
     m_up = (market or "").strip().upper()
     if m_up in ("JP", "JA"):
@@ -45,6 +45,8 @@ def detect_language(text: str, market: Optional[str] = None) -> str:
         return "KR"
     if m_up in ("ZH", "CN", "TW"):
         return "ZH"
+    if m_up in ("VN", "VI", "VIETNAM", "VIETNAMESE"):
+        return "VN"
 
     # Fallback to character analysis if market is ambiguous or EN
     sample = text[:1500] if text else ""
@@ -162,6 +164,7 @@ def estimate_narration_seconds(text: str, market: str = "EN") -> float:
     - JP: ~360 chars/min (~6.0 chars/sec)
     - KR: ~250 syllables/min (~4.17 syllables/sec)
     - ZH: ~300 chars/min (~5.0 chars/sec)
+    - VN: ~225 words/min (~3.75 words/sec; empirically matched to core/pacing_budgeter.py)
     """
     if not text:
         return 0.0
@@ -179,6 +182,9 @@ def estimate_narration_seconds(text: str, market: str = "EN") -> float:
     elif lang == "ZH":
         chars = get_clean_character_count(text)
         return round(chars / 5.0, 2)
+    elif lang == "VN":
+        words = get_word_count(text)
+        return round(words / 3.75, 2)
     else:
         words = get_word_count(text)
         return round(words / 2.0833, 2)

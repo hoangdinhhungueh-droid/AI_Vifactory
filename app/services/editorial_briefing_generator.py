@@ -121,6 +121,25 @@ STAMP_MEASUREMENT_MAP_EN: Dict[str, str] = {
     "回収命令": "RECALL NOTICE",
 }
 
+STAMP_MEASUREMENT_MAP_VN: Dict[str, str] = {
+    "VIOLATION": "SAI PHẠM QUY ĐỊNH",
+    "ILLEGAL": "KHÔNG TUÂN THỦ",
+    "GUILTY": "KẾT LUẬN XÁC MINH",
+    "CRIME": "VỤ VIỆC KIỂM TRA",
+    "CRIMINAL": "VỤ VIỆC KIỂM TRA",
+    "FRAUD": "BẤT THƯỜNG KẾ TOÁN",
+    "PRICE_FRAUD": "CHÊNH LỆCH GIÁ",
+    "INDICTMENT": "THÔNG BÁO ĐIỀU TRA",
+    "GRAND JURY": "HỘI ĐỒNG XÁC MINH",
+    "PROSECUTOR": "THANH TRA TRƯỞNG",
+    "DOCKET": "HỒ SƠ VỤ VIỆC",
+    "SUBPOENA": "YÊU CẦU CUNG CẤP HỒ SƠ",
+    "FELONY": "SAI PHẠM NGHIÊM TRỌNG",
+    "DEFENDANT": "ĐỐI TƯỢNG XÁC MINH",
+    "CONVICTED": "ĐÃ XÁC NHẬN",
+    "LAWSUIT": "TRANH CHẤP DÂN SỰ",
+}
+
 # Maintain backward compatibility for external callers
 STAMP_MEASUREMENT_MAP = STAMP_MEASUREMENT_MAP_JP
 
@@ -130,6 +149,8 @@ def get_stamp_measurement_map(market: str) -> Dict[str, str]:
     m = (market or "JP").upper()
     if m in ("EN", "US", "UK"):
         return STAMP_MEASUREMENT_MAP_EN
+    if m in ("VN", "VI", "VIETNAM"):
+        return STAMP_MEASUREMENT_MAP_VN
     return STAMP_MEASUREMENT_MAP_JP
 
 
@@ -183,6 +204,24 @@ LOCALIZED_OVERLAY_THEMES: Dict[str, Dict[str, Any]] = {
         "map_badge": "중점 감시 구역",
         "default_speaker": "증거 기록 // 타임라인 검증",
     },
+    "VN": {
+        "document_title": "HỒ SƠ ĐIỀU TRA CHÍNH THỨC // KẾT LUẬN XÁC MINH",
+        "agency": "CƠ QUAN GIÁM SÁT & THANH TRA // PHÒNG ĐẶC BIỆT",
+        "case_number": "HỒ SƠ VỤ VIỆC // KIỂM TOÁN CHÍNH THỨC",
+        "date_verified": "TÀI LIỆU CHÍNH THỨC // ĐÃ XÁC MINH",
+        "network_title": "SƠ ĐỒ LIÊN KẾT // MẠNG LƯỚI ĐỐI TƯỢNG",
+        "network_badge": "ĐANG THANH TRA & XÁC MINH",
+        "network_label": "HỒ SƠ ĐIỀU TRA // CẤU TRÚC LIÊN QUAN",
+        "suspect_role": "PHÁP NHÂN LIÊN QUAN / DÒNG TIỀN BẤT THƯỜNG",
+        "charges": ["SAI PHẠM QUY CHUẨN QUẢN LÝ", "BẤT NHẤT DỮ LIỆU & HỒ SƠ BÁO CÁO"],
+        "connected_entities": ["CƠ QUAN GIÁM SÁT", "BỘ PHẬN VẬN HÀNH", "KHO LƯU TRỮ KIỂM TOÁN"],
+        "evidence_tag": "BẰNG CHỨNG XÁC MINH",
+        "counter_title": "SAI LỆCH KIỂM TOÁN // CHỈ SỐ BẤT THƯỜNG",
+        "counter_badge": "PHÁT HIỆN TRỌNG YẾU",
+        "map_title": "DỮ LIỆU ĐỊA LÝ // PHẠM VI GIÁM SÁT",
+        "map_badge": "VÙNG TRỌNG ĐIỂM",
+        "default_speaker": "HỒ SƠ CHÍNH // DÒNG THỜI GIAN",
+    },
     "EN": {
         "document_title": "OFFICIAL INVESTIGATION RECORD // FINDINGS OF FACT",
         "agency": "REGULATORY OVERSIGHT // INVESTIGATIVE DIVISION",
@@ -205,12 +244,14 @@ LOCALIZED_OVERLAY_THEMES: Dict[str, Dict[str, Any]] = {
 
 
 def extract_market_from_episode_id(episode_id: str) -> str:
-    """Extract 2-letter market code (e.g. 'JP_EP0003_...' -> 'JP'). Defaults to 'EN'."""
+    """Extract 2-letter market code (e.g. 'JP_EP0003_...' -> 'JP', 'VI_...' -> 'VN'). Defaults to 'EN'."""
     if not episode_id:
         return "EN"
     m = re.match(r'^([A-Z]{2})_', episode_id)
     if m:
         code = m.group(1).upper()
+        if code == "VI":
+            code = "VN"
         if code in LOCALIZED_OVERLAY_THEMES:
             return code
     return "EN"

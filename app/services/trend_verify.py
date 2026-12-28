@@ -26,7 +26,7 @@ from app.services import serp_budget
 
 router = APIRouter()
 
-GEO = {"US": "US", "JP": "JP", "KR": "KR", "UK": "GB", "GB": "GB"}
+GEO = {"US": "US", "JP": "JP", "KR": "KR", "VN": "VN", "UK": "GB", "GB": "GB"}
 DEFAULT_WINDOW = os.getenv("TREND_VERIFY_WINDOW", "now 7-d")
 BATCH = int(os.getenv("TREND_VERIFY_BATCH", "5"))
 HOT_LAST = float(os.getenv("TREND_VERIFY_HOT_LAST", "8"))

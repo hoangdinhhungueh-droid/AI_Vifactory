@@ -234,3 +234,77 @@ def test_telegram_hg_sync_and_flow_rotation_tracker(tmp_path: Path) -> None:
             os.environ.pop("VF_EPISODES_DIR", None)
         else:
             os.environ["VF_EPISODES_DIR"] = prev_dir
+
+
+def test_studio_vn_manual_scan_and_agent_review_bundle(tmp_path: Path) -> None:
+    """Verifies market_policies, ?market=VN filtering, review-bundle, and POST /api/studio/scans auth."""
+    from unittest.mock import patch
+
+    _seed_real_episode_dir(tmp_path, run_id="KR_EP9010_main_probe")
+    vn_dir = _seed_real_episode_dir(tmp_path, run_id="VN_EP9011_vn_preview_probe")
+    manifest = json.loads((vn_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    manifest["market"] = "VN"
+    (vn_dir / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    pc = json.loads((vn_dir / "papercut_plan.json").read_text(encoding="utf-8"))
+    pc["market"] = "VN"
+    (vn_dir / "papercut_plan.json").write_text(json.dumps(pc, ensure_ascii=False), encoding="utf-8")
+
+    prev_dir = os.environ.get("VF_EPISODES_DIR")
+    prev_tok = os.environ.get("VF_API_TOKEN")
+    os.environ["VF_EPISODES_DIR"] = str(tmp_path)
+    os.environ["VF_API_TOKEN"] = "studio_secret_probe_token"
+    os.environ["VF_ALLOW_UNAUTH_LOOPBACK"] = "1"
+    try:
+        client = TestClient(app)
+
+        ov = client.get("/api/studio/overview").json()
+        assert ov["market_policies"]["manual_only"] == ["VN"]
+        assert ov["market_policies"]["preview_only_no_upload"] == ["VN"]
+        assert set(ov["market_policies"]["auto_scheduled"]) == {"EN", "KR", "JP"}
+
+        eps_vn = client.get("/api/studio/episodes?market=VN").json()
+        assert eps_vn["count"] == 1
+        assert eps_vn["episodes"][0]["run_id"] == "VN_EP9011_vn_preview_probe"
+        assert eps_vn["episodes"][0]["is_manual_only"] is True
+        assert eps_vn["episodes"][0]["is_preview_only"] is True
+
+        revs = client.get("/api/studio/reviews?market=VN").json()
+        assert revs["count"] == 1
+        assert revs["reviews"][0]["review_bundle_url"] == "/api/studio/episodes/VN_EP9011_vn_preview_probe/review-bundle"
+
+        bundle = client.get("/api/studio/episodes/VN_EP9011_vn_preview_probe/review-bundle").json()
+        assert bundle["market"] == "VN"
+        assert bundle["policy"]["is_preview_only"] is True
+        assert bundle["policy"]["auto_youtube_upload"] is False
+        assert bundle["policy"]["cross_channel_promo_enabled"] is False
+        assert bundle["artifacts"]["final_mp4"]["exists"] is True
+        assert bundle["cross_market_benchmark_targets"] == ["EN", "KR", "JP"]
+
+        # Remote unauthenticated POST /api/studio/scans must fail closed
+        r_unauth = client.post(
+            "/api/studio/scans",
+            headers={"X-Forwarded-For": "203.0.113.9"},
+            json={"market": "VN", "mode": "discover"},
+        )
+        assert r_unauth.status_code == 401
+
+        with patch("app.routes.studio._launch_pipeline_job") as mock_launch:
+            mock_launch.return_value = {"job_id": "job_vn_probe", "run_id": "SCAN_VN_DISCOVER", "status": "running"}
+            r_scan = client.post(
+                "/api/studio/scans",
+                json={"market": "VN", "mode": "discover", "preset": "papercut_stopmotion", "dry_run": True},
+            )
+            assert r_scan.status_code == 200
+            cmd = mock_launch.call_args.kwargs["cmd"]
+            assert "--market" in cmd and "VN" in cmd
+            assert "--no-produce" in cmd
+            assert "--dry-run" in cmd
+    finally:
+        if prev_dir is None:
+            os.environ.pop("VF_EPISODES_DIR", None)
+        else:
+            os.environ["VF_EPISODES_DIR"] = prev_dir
+        if prev_tok is None:
+            os.environ.pop("VF_API_TOKEN", None)
+        else:
+            os.environ["VF_API_TOKEN"] = prev_tok

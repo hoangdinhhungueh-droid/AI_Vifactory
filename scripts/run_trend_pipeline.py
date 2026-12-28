@@ -70,8 +70,11 @@ _load_system_secrets()
 
 from app.services.daily_market_lock import is_market_done_today
 from app.services.market_scheduler import (
+    AUTO_SCHEDULED_MARKETS,
+    MANUAL_ONLY_MARKETS,
     get_market_schedule_info,
     get_vn_now,
+    normalize_market_code,
     run_sunday_maintenance,
 )
 from app.services.trend_engine_b1 import MAX_B2_ATTEMPTS_DEFAULT, discover_and_produce_market_trend
@@ -101,14 +104,23 @@ def main():
     if force_crawl:
         os.environ["B1_FORCE_CRAWL"] = "1"
 
+    if "--send-vn-card" in args:
+        from app.services.telegram_buttons import send_vn_scan_card
+        msg_id = send_vn_scan_card()
+        if msg_id:
+            print(f"✅ Sent Telegram VN On-Demand Scan Card (message_id={msg_id})")
+        else:
+            print("⚠️ Telegram VN On-Demand Scan Card was not sent (bot disabled or missing credentials).")
+        return
+
     cli_markets = None
     if "--markets" in args:
         idx = args.index("--markets")
-        cli_markets = [m.upper() for m in args[idx + 1:] if not m.startswith("--")]
+        cli_markets = [normalize_market_code(m) for m in args[idx + 1:] if not m.startswith("--")]
 
     if "--market" in args:
         idx = args.index("--market")
-        custom_market = args[idx + 1].upper() if idx + 1 < len(args) else "EN"
+        custom_market = normalize_market_code(args[idx + 1]) if idx + 1 < len(args) else "EN"
         cli_markets = [custom_market]
 
     if "--term" in args:
@@ -147,7 +159,7 @@ def main():
         print(f"🎯 [CLI OVERRIDE] Explicit markets specified: {markets}")
     elif force_all:
         markets = ["EN", "JP", "KR"]
-        print("⚠️ [FORCE ALL] Bypassing daily schedule: running all 3 markets (EN, JP, KR)")
+        print(f"⚠️ [FORCE ALL] Bypassing daily schedule: running auto markets {list(AUTO_SCHEDULED_MARKETS)} (manual-only skipped: {list(MANUAL_ONLY_MARKETS)})")
     else:
         # Canonical weekly stagger schedule
         if not schedule_info["is_production_day"]:

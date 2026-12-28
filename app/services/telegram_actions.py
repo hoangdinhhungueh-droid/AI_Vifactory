@@ -81,6 +81,10 @@ def _yt_set_public(video_id, market=None):
             cid = os.getenv("KR_YT_OAUTH_CLIENT_ID") or os.getenv("YT_OAUTH_CLIENT_ID", "")
             csec = os.getenv("KR_YT_OAUTH_CLIENT_SECRET") or os.getenv("YT_OAUTH_CLIENT_SECRET", "")
             refresh = os.getenv("KR_YT_OAUTH_REFRESH_TOKEN") or os.getenv("YT_OAUTH_REFRESH_TOKEN_KR", "")
+        elif m in ("vn", "vi"):
+            cid = os.getenv("VN_YT_OAUTH_CLIENT_ID") or os.getenv("YT_OAUTH_CLIENT_ID", "")
+            csec = os.getenv("VN_YT_OAUTH_CLIENT_SECRET") or os.getenv("YT_OAUTH_CLIENT_SECRET", "")
+            refresh = os.getenv("VN_YT_OAUTH_REFRESH_TOKEN") or os.getenv("YT_OAUTH_REFRESH_TOKEN_VN", "")
         else:
             cid = os.getenv("YT_OAUTH_CLIENT_ID", "")
             csec = os.getenv("YT_OAUTH_CLIENT_SECRET", "")
@@ -323,6 +327,134 @@ def _gate1_approve_or_reject(task_id, approve):
         return f'❌ Đã từ chối [{task_id}] (Archived).', False
 
 
+def _spawn_manual_vn_scan(mode: str = "discover", custom_term: str = "") -> tuple[str, bool]:
+    """Spawn an on-demand manual VN trend scan detached from vf-api.
+    Never scheduled automatically; outputs preview-only artifacts (no auto YouTube upload).
+    """
+    import subprocess
+    import sys
+
+    m_clean = (mode or "discover").strip().lower()
+    if m_clean not in ("discover", "produce"):
+        return f"⚠️ Chế độ quét VN không hợp lệ: {mode}", True
+
+    os.makedirs(VF_LOCK_DIR, exist_ok=True)
+    os.makedirs(VF_LOG_DIR, exist_ok=True)
+    lock = os.path.join(VF_LOCK_DIR, "vn_manual_scan.lock")
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return "⏳ Đang có phiên quét VN thủ công chạy nền. Vui lòng đợi hoặc kiểm tra Web Studio.", False
+
+    log_path = os.path.join(VF_LOG_DIR, "vn_manual_scan.log")
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    py_bin = "/root/video_factory/venv/bin/python3"
+    if not os.path.exists(py_bin):
+        py_bin = sys.executable
+    cmd = [
+        py_bin,
+        "scripts/run_trend_pipeline.py",
+        "--market",
+        "VN",
+        "--force",
+        "--preset",
+        "papercut_stopmotion",
+    ]
+    if m_clean == "discover":
+        cmd.append("--no-produce")
+    if custom_term.strip():
+        cmd.extend(["--term", custom_term.strip()])
+
+    try:
+        logfd = os.open(log_path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o644)
+        proc = subprocess.Popen(
+            cmd,
+            cwd=repo_root,
+            stdout=logfd,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+            pass_fds=(logfd,),
+        )
+        os.write(fd, str(proc.pid).encode())
+        os.close(logfd)
+        label = "chỉ quét đề tài (Discovery)" if m_clean == "discover" else "quét & sản xuất Preview (không tự upload YT)"
+        return (
+            f"🇻🇳 Đã kích hoạt quét VN thủ công ({label}) — PID {proc.pid}.\n"
+            f"Log: {log_path}\nXem trực tiếp trên Web Studio."
+        ), False
+    except Exception as e:
+        try:
+            os.unlink(lock)
+        except OSError:
+            pass
+        _log.error("[dispatch] manual VN scan spawn failed: %s", e)
+        return f"⚠️ Không thể khởi chạy quét VN: {e}", True
+    finally:
+        os.close(fd)
+
+
+def _summarize_vn_episodes_for_telegram() -> str:
+    """Scan real VN_EP* episode directories on disk (Zero-Mock) for Telegram summary."""
+    import json
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    roots = []
+    env_dir = os.getenv("VF_EPISODES_DIR", "").strip()
+    if env_dir:
+        roots.append(Path(env_dir))
+    roots.extend([Path(_EPISODES_ROOT), repo_root / "episodes"])
+
+    seen: set[str] = set()
+    vn_eps: list[dict] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for child in root.iterdir():
+            if not child.is_dir() or child.name in seen:
+                continue
+            if not (child.name.upper().startswith("VN_EP") or child.name.upper().startswith("VI_EP")):
+                continue
+            seen.add(child.name)
+            manifest = {}
+            mp = child / "run_manifest.json"
+            if mp.is_file():
+                try:
+                    manifest = json.loads(mp.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    manifest = {}
+            stages = manifest.get("stages") or {}
+            done_n = sum(1 for v in stages.values() if isinstance(v, dict) and v.get("status") == "done")
+            has_mp4 = (child / "10_render" / "final.mp4").is_file()
+            qc_verdict = None
+            s11p = child / "s11_qc" / "artifact.json"
+            if s11p.is_file():
+                try:
+                    p = (json.loads(s11p.read_text(encoding="utf-8")) or {}).get("payload") or {}
+                    qc_verdict = p.get("qc_verdict") or p.get("verdict")
+                except (OSError, ValueError):
+                    qc_verdict = None
+            vn_eps.append({
+                "run_id": child.name,
+                "done": done_n,
+                "has_mp4": has_mp4,
+                "qc": qc_verdict or "pending",
+                "mtime": child.stat().st_mtime,
+            })
+
+    vn_eps.sort(key=lambda x: x["mtime"], reverse=True)
+    if not vn_eps:
+        return "🇻🇳 Hiện chưa có tập VN nào trên đĩa. Bấm nút Quét Đề Tài VN hoặc Quét & Sản Xuất VN để tạo mẫu thử."
+
+    lines = [f"🇻🇳 <b>Danh sách tập VN ({len(vn_eps)} tập, preview-only):</b>"]
+    for ep in vn_eps[:5]:
+        mp4_tag = "MP4 OK" if ep["has_mp4"] else "Chưa MP4"
+        lines.append(f"• {ep['run_id']} | {ep['done']}/11 bước | {mp4_tag} | QC: {ep['qc']}")
+    lines.append("👉 Review Bundle Agent: /api/studio/reviews?market=VN")
+    return "\n".join(lines)
+
+
 def dispatch(action, arg):
     """Route a button press. Returns (reply_text, show_alert). FAIL-SAFE."""
     a = (action or "").strip()
@@ -431,6 +563,13 @@ def dispatch(action, arg):
         if a == "hg_ok":
             return f"✅ Đã duyệt {gate_id} cho [{run_id}] (đã đồng bộ lên Web Studio).", False
         return f"❌ Đã từ chối {gate_id} cho [{run_id}] (đã đồng bộ lên Web Studio).", False
+    if a == "scan_vn":
+        sub = (arg or "discover").strip().lower()
+        if sub == "list":
+            return _summarize_vn_episodes_for_telegram(), False
+        if sub in ("discover", "produce"):
+            return _spawn_manual_vn_scan(mode=sub)
+        return f"⚠️ Lệnh scan_vn không hợp lệ: {arg}", True
     if a == "done":
         return "✨ Mục này đã được xử lý xong từ trước.", False
     return "❓ Hành động không xác định: " + a, True
