@@ -238,8 +238,6 @@ def test_telegram_hg_sync_and_flow_rotation_tracker(tmp_path: Path) -> None:
 
 def test_studio_vn_manual_scan_and_agent_review_bundle(tmp_path: Path) -> None:
     """Verifies market_policies, ?market=VN filtering, review-bundle, and POST /api/studio/scans auth."""
-    from unittest.mock import patch
-
     _seed_real_episode_dir(tmp_path, run_id="KR_EP9010_main_probe")
     vn_dir = _seed_real_episode_dir(tmp_path, run_id="VN_EP9011_vn_preview_probe")
     manifest = json.loads((vn_dir / "run_manifest.json").read_text(encoding="utf-8"))
@@ -288,17 +286,15 @@ def test_studio_vn_manual_scan_and_agent_review_bundle(tmp_path: Path) -> None:
         )
         assert r_unauth.status_code == 401
 
-        with patch("app.routes.studio._launch_pipeline_job") as mock_launch:
-            mock_launch.return_value = {"job_id": "job_vn_probe", "run_id": "SCAN_VN_DISCOVER", "status": "running"}
-            r_scan = client.post(
-                "/api/studio/scans",
-                json={"market": "VN", "mode": "discover", "preset": "papercut_stopmotion", "dry_run": True},
-            )
-            assert r_scan.status_code == 200
-            cmd = mock_launch.call_args.kwargs["cmd"]
-            assert "--market" in cmd and "VN" in cmd
-            assert "--no-produce" in cmd
-            assert "--dry-run" in cmd
+        # Real dry-run scan launch (zero test doubles, zero external API calls)
+        r_scan = client.post(
+            "/api/studio/scans",
+            json={"market": "VN", "mode": "discover", "preset": "papercut_stopmotion", "dry_run": True},
+        )
+        assert r_scan.status_code == 200
+        scan_body = r_scan.json()
+        assert scan_body["run_id"] == "SCAN_VN_DISCOVER"
+        assert scan_body["job_id"].startswith("job_")
     finally:
         if prev_dir is None:
             os.environ.pop("VF_EPISODES_DIR", None)

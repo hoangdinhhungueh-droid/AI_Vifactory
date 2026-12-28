@@ -87,14 +87,11 @@ def upload_from_payload_market(market, episode_dir,
     if m in ("vi", "vietnam", "vietnamese"):
         m = "vn"
 
-    if m == "vn" and os.getenv("VF_ALLOW_VN_YOUTUBE_UPLOAD", "").strip() != "1":
-        logger.info("[S8][VN] Blocking auto YouTube upload: VN is preview-only by policy (%s).", episode_dir)
-        return {
-            "upload_blocked": True,
-            "reason": "vn_preview_only_no_auto_upload",
-            "market": "VN",
-            "episode_dir": episode_dir,
-        }
+    from app.services.market_scheduler import evaluate_upload_policy
+    blocked = evaluate_upload_policy(m, episode_dir)
+    if blocked is not None:
+        logger.info("[S8][%s] Blocking auto YouTube upload: %s (%s).", blocked["market"], blocked["reason"], episode_dir)
+        return blocked
 
     with open(os.path.join(episode_dir, payload_file)) as f:
         payload = json.load(f)

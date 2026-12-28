@@ -902,10 +902,8 @@ def send_hg5_youtube_published(
     return send_telegram_broadcast(text, buttons=buttons)
 
 
-def send_vn_scan_card(studio_url: str = "https://studio.vifactory.com/studio") -> Optional[int]:
-    """Send interactive Telegram card for On-Demand / Manual-Only VN market scanning.
-    VN never executes in weekly automated schedules and never auto-uploads to YouTube.
-    """
+def build_vn_scan_card_payload(studio_url: str = "https://studio.vifactory.com/studio") -> Tuple[str, list]:
+    """Build message HTML text and inline buttons for On-Demand / Manual-Only VN market scanning."""
     safe_studio = html.escape(str(studio_url or "https://studio.vifactory.com/studio"))
     lines = [
         "🇻🇳 <b>[QUÉT THỦ CÔNG THỊ TRƯỜNG VN — ON-DEMAND]</b>",
@@ -928,4 +926,12 @@ def send_vn_scan_card(studio_url: str = "https://studio.vifactory.com/studio") -
             ("🌐 Mở Web Studio", None, studio_url),
         ],
     ]
-    return send_telegram_broadcast("\n".join(lines), buttons=buttons)
+    return "\n".join(lines), buttons
+
+
+def send_vn_scan_card(studio_url: str = "https://studio.vifactory.com/studio") -> Optional[int]:
+    """Send interactive Telegram card for On-Demand / Manual-Only VN market scanning.
+    VN never executes in weekly automated schedules and never auto-uploads to YouTube.
+    """
+    text, buttons = build_vn_scan_card_payload(studio_url=studio_url)
+    return send_telegram_broadcast(text, buttons=buttons)

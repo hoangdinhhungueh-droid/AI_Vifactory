@@ -71,6 +71,19 @@ def is_preview_only_market(market: str) -> bool:
     return normalize_market_code(market) in PREVIEW_ONLY_MARKETS
 
 
+def evaluate_upload_policy(market: str, episode_dir: str = "") -> Optional[Dict[str, Any]]:
+    """Return blocking metadata dict if market upload is blocked by preview-only policy, else None."""
+    norm = normalize_market_code(market)
+    if is_preview_only_market(norm) and os.getenv("VF_ALLOW_VN_YOUTUBE_UPLOAD", "").strip() != "1":
+        return {
+            "upload_blocked": True,
+            "reason": "vn_preview_only_no_auto_upload",
+            "market": norm,
+            "episode_dir": episode_dir,
+        }
+    return None
+
+
 # Python date.weekday(): 0=Mon, 1=Tue, 2=Wed, 3=Thu, 4=Fri, 5=Sat, 6=Sun
 WEEKLY_MARKET_SCHEDULE: Dict[int, Optional[str]] = {
     0: "EN",  # Thứ Hai (Monday)

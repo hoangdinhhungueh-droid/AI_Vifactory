@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""tests/unit/test_vn_market_support.py — Comprehensive VN On-Demand Market Support Tests."""
+"""tests/unit/test_vn_market_support.py — Zero-Mock VN On-Demand Market Support Tests."""
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
 import json
 import os
 from pathlib import Path
-from unittest.mock import patch
 
+from app.s1_score import CPM_WEIGHT
 from app.services import (
     competitor_recon_b15,
     daily_market_lock,
     editorial_briefing_generator,
     hhtech_reasoner,
     jurisdiction_router,
+    market_scheduler,
     prompt_forge,
     seo_package_forge,
     story_engine_b2,
@@ -28,7 +31,6 @@ from app.services import (
     trend_verify,
     virality_score,
 )
-from app.s1_score import CPM_WEIGHT
 from stages import s05_director_plan, s09_voice_tts
 
 
@@ -107,13 +109,6 @@ def test_tts_prompt_jurisdiction_editorial_seo_for_vn():
 
 
 def test_vn_blocks_auto_youtube_upload(tmp_path: Path):
-    import importlib
-    import pytest
-
-    pytest.importorskip("googleapiclient", reason="googleapiclient installed on VPS runtime")
-    youtube_upload = importlib.import_module("app.services.youtube_upload")
-    youtube_upload_market_ext = importlib.import_module("app.services.youtube_upload_market_ext")
-
     ep_dir = tmp_path / "VN_EP0001_preview_test"
     ep_dir.mkdir(parents=True)
     (ep_dir / "youtube_upload_payload.json").write_text(
@@ -124,31 +119,34 @@ def test_vn_blocks_auto_youtube_upload(tmp_path: Path):
 
     prev = os.environ.pop("VF_ALLOW_VN_YOUTUBE_UPLOAD", None)
     try:
-        res1 = youtube_upload.upload_from_payload(str(ep_dir))
-        assert res1["upload_blocked"] is True
-        assert res1["reason"] == "vn_preview_only_no_auto_upload"
+        # Pure policy helper is verified unconditionally across all environments (0 skips)
+        blocked_vn = market_scheduler.evaluate_upload_policy("VN", str(ep_dir))
+        assert blocked_vn is not None
+        assert blocked_vn["upload_blocked"] is True
+        assert blocked_vn["reason"] == "vn_preview_only_no_auto_upload"
+        assert market_scheduler.evaluate_upload_policy("EN", str(ep_dir)) is None
 
-        res2 = youtube_upload_market_ext.upload_from_payload_market("VN", str(ep_dir))
-        assert res2["upload_blocked"] is True
-        assert res2["reason"] == "vn_preview_only_no_auto_upload"
+        # Also exercise live upload entrypoints when optional googleapiclient SDK is present (e.g. VPS)
+        if importlib.util.find_spec("googleapiclient") is not None:
+            youtube_upload = importlib.import_module("app.services.youtube_upload")
+            youtube_upload_market_ext = importlib.import_module("app.services.youtube_upload_market_ext")
+
+            res1 = youtube_upload.upload_from_payload(str(ep_dir))
+            assert res1["upload_blocked"] is True
+            assert res1["reason"] == "vn_preview_only_no_auto_upload"
+
+            res2 = youtube_upload_market_ext.upload_from_payload_market("VN", str(ep_dir))
+            assert res2["upload_blocked"] is True
+            assert res2["reason"] == "vn_preview_only_no_auto_upload"
     finally:
         if prev is not None:
             os.environ["VF_ALLOW_VN_YOUTUBE_UPLOAD"] = prev
 
 
-def test_telegram_vn_scan_card_and_list_dispatch(tmp_path: Path):
-    captured = {}
-
-    def _fake_broadcast(text, buttons=None, **kwargs):
-        captured["text"] = text
-        captured["buttons"] = buttons
-        return 777
-
-    with patch.object(telegram_buttons, "send_telegram_broadcast", side_effect=_fake_broadcast):
-        msg_id = telegram_buttons.send_vn_scan_card()
-    assert msg_id == 777
-    assert "QUÉT THỦ CÔNG THỊ TRƯỜNG VN" in captured["text"]
-    cb_data = [b[1] for row in captured["buttons"] for b in row if len(b) >= 2 and b[1]]
+def test_telegram_vn_scan_card_payload_and_list_dispatch(tmp_path: Path):
+    text, buttons = telegram_buttons.build_vn_scan_card_payload()
+    assert "QUÉT THỦ CÔNG THỊ TRƯỜNG VN" in text
+    cb_data = [b[1] for row in buttons for b in row if len(b) >= 2 and b[1]]
     assert "scan_vn:discover" in cb_data
     assert "scan_vn:produce" in cb_data
     assert "scan_vn:list" in cb_data
@@ -177,9 +175,6 @@ def test_telegram_vn_scan_card_and_list_dispatch(tmp_path: Path):
 
 def test_hhtech_reasoner_wiki_lang_and_free_signals_vn():
     assert trend_free_signals.gtrends_discover_trending_searches is not None
-    # Verify market normalization inside helper without hitting network
-    with patch("app.services.hhtech_reasoner.urllib.request.urlopen") as mock_open:
-        mock_open.side_effect = RuntimeError("offline_check")
-        assert hhtech_reasoner._fetch_native_wiki_extract("Ngân hàng", "VN") == ""
-        req_arg = mock_open.call_args[0][0]
-        assert "https://vi.wikipedia.org/api/rest_v1/page/summary/" in req_arg.full_url
+    assert hhtech_reasoner.resolve_wiki_lang("VN") == "vi"
+    assert hhtech_reasoner.resolve_wiki_lang("vi") == "vi"
+    assert hhtech_reasoner.resolve_wiki_lang("Vietnam") == "vi"

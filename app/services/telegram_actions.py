@@ -266,8 +266,8 @@ def _gate1_approve_or_reject(task_id, approve):
             try:
                 from app.services import episode_numbering as _epnum
                 _epnum.commit_if_pending(task_id)
-            except Exception:
-                pass
+            except Exception as _ep_err:
+                _log.debug("[dispatch] episode_numbering commit notice: %s", _ep_err)
 
         tb_ok = True
         if hdrs:
@@ -321,8 +321,8 @@ def _gate1_approve_or_reject(task_id, approve):
         try:
             from app.services import episode_numbering as _epnum
             _epnum.remove_pending_task(task_id)
-        except Exception:
-            pass
+        except Exception as _ep_err:
+            _log.debug("[dispatch] episode_numbering remove notice: %s", _ep_err)
 
         return f'❌ Đã từ chối [{task_id}] (Archived).', False
 
@@ -386,8 +386,8 @@ def _spawn_manual_vn_scan(mode: str = "discover", custom_term: str = "") -> tupl
     except Exception as e:
         try:
             os.unlink(lock)
-        except OSError:
-            pass
+        except OSError as _ul_err:
+            _log.debug("[dispatch] lock unlink notice: %s", _ul_err)
         _log.error("[dispatch] manual VN scan spawn failed: %s", e)
         return f"⚠️ Không thể khởi chạy quét VN: {e}", True
     finally:

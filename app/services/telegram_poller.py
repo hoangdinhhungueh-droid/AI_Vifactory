@@ -146,8 +146,8 @@ async def _handle_callback(cq: dict):
         # Show error in final state
         try:
             await tb.edit_message_text(chat_id, message_id, base + "\n— " + reply, rows=[])
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as _err_edit:  # noqa: BLE001
+            logger.debug("[tg-poll] error state edit notice: %s", _err_edit)
         return
 
     # STEP 4: Update to final state based on action result

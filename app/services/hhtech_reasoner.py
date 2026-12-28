@@ -195,15 +195,20 @@ def detect_safety_and_theme(subject: str, market: str = "US") -> tuple[str, str,
         "Standard platform-safe nonfiction documentary treatment focusing on institutional and economic mechanisms."
     )
 
-def _fetch_native_wiki_extract(subject: str, market: str) -> str:
-    """Fetch factual native Wikipedia summary for the subject."""
+def resolve_wiki_lang(market: str) -> str:
+    """Resolve Wikipedia language subdomain for a market code."""
     lang_map = {
         "JP": "ja", "JA": "ja",
         "KR": "ko", "KO": "ko",
         "VN": "vi", "VI": "vi", "VIETNAM": "vi",
         "EN": "en", "US": "en", "GB": "en", "AU": "en", "CA": "en", "DE": "de", "NZ": "en"
     }
-    lang = lang_map.get(market.upper(), "en")
+    return lang_map.get((market or "EN").strip().upper(), "en")
+
+
+def _fetch_native_wiki_extract(subject: str, market: str) -> str:
+    """Fetch factual native Wikipedia summary for the subject."""
+    lang = resolve_wiki_lang(market)
 
     try:
         url = f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(subject.replace(' ', '_'))}"
